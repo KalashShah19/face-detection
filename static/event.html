@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Event — Shah Abhay Photography</title>
+<link rel="stylesheet" href="/theme.css">
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="/navbar.js" defer></script>
+</head>
+<body>
+<nav class="navbar">
+  <a class="brand" href="/events.html">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg>
+    Shah Abhay Photography
+  </a>
+  <button type="button" class="nav-toggle" id="nav-toggle" aria-label="Toggle navigation" aria-expanded="false">
+    <span class="bar"></span>
+    <span class="bar"></span>
+    <span class="bar"></span>
+  </button>
+  <div class="nav-links" id="nav-links">
+    <a href="/">About</a>
+    <a href="/events.html" class="active">Events</a>
+    <a href="/event_status.html">Event Status</a>
+    <a href="/reports.html">Reports</a>
+    <a href="/searchers.html">Searchers</a>
+    <a href="/jobs.html">Processing Status</a>
+    <a href="#" class="nav-mobile-logout">Logout</a>
+  </div>
+  <a href="#" id="logout-link" class="logout-link">Logout</a>
+</nav>
+
+<main class="container">
+  <div class="event-header-compact">
+    <a href="/events.html" class="back-link">&larr; Back to Events</a>
+    <div class="event-title-row">
+      <h1 id="event-name">Loading&hellip;</h1>
+      <span class="text-muted" id="event-date"></span>
+    </div>
+  </div>
+
+  <div class="event-toolbar">
+    <!-- Left: Gallery Search -->
+    <div class="event-toolbar-box">
+      <label class="event-toolbar-label">Search Gallery</label>
+      <div>
+        <a id="search-gallery-btn" class="btn btn-sm" href="#" target="_blank">Open Search Page ↗</a>
+      </div>
+    </div>
+
+    <!-- Right: Upload & Scan -->
+    <div class="event-toolbar-box">
+      <div class="toolbar-label-row">
+        <label class="event-toolbar-label" for="file-input">Upload Photos</label>
+        <button type="button" class="btn btn-blue btn-xs" id="scan-folder-btn" title="Loading…">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.85.99 6.57 2.57L21 8"/><polyline points="21 3 21 8 16 8"/></svg>
+          Scan Folder
+        </button>
+      </div>
+      <div class="upload-inline-row">
+        <input type="file" id="file-input" multiple accept="image/*" class="compact-file-input">
+        <button type="button" class="btn btn-sm" id="upload-btn">Upload</button>
+      </div>
+      <div class="form-error" id="upload-error" role="alert" style="margin-top: 4px;"></div>
+      <div class="text-muted toolbar-msg" id="upload-info"></div>
+      <div class="text-muted toolbar-msg" id="scan-folder-result"></div>
+    </div>
+  </div>
+
+  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px;">
+    <h2>Images Data <span class="badge" id="image-count-badge" style="font-size: 0.85rem; vertical-align: middle; margin-left: 8px;"></span></h2>
+    <div style="display: flex; gap: 8px; align-items: center;">
+      <button type="button" class="btn btn-secondary btn-sm" id="refresh-images-btn" title="Refresh event photos">
+        <svg class="refresh-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline;vertical-align:-2px;margin-right:4px;"><path d="M21 2v6h-6"></path><path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path><path d="M3 22v-6h6"></path><path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path></svg>
+        <span>Refresh</span>
+      </button>
+      <button type="button" class="btn btn-secondary btn-sm" id="delete-duplicates-btn" style="color: var(--amber); border-color: rgba(245, 166, 35, 0.4);" title="Delete duplicate photos from DB and file system">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+        Clean Duplicate Photos
+      </button>
+      <button type="button" class="btn btn-secondary btn-sm" id="delete-all-images-btn" style="color: var(--red); border-color: rgba(255, 105, 96, 0.3);" hidden>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+        Delete All Images
+      </button>
+    </div>
+  </div>
+  <p class="text-muted" id="no-images-msg" hidden>No images in this event yet — upload some above.</p>
+  <div class="tile-grid" id="image-tiles"></div>
+</main>
+
+<script>
+const params = new URLSearchParams(window.location.search);
+const eventId = params.get('id');
+const activePolls = {};
+
+function escapeHtml(str) {
+  return String(str == null ? '' : str).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+function formatDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso).slice(0, 10);
+  return d.toLocaleDateString();
+}
+
+async function loadEvent() {
+  if (!eventId) {
+    document.querySelector('#event-name').textContent = 'No event specified';
+    document.querySelector('#share-link-row').innerHTML =
+      '<span class="text-muted">No event id in URL.</span>';
+    return;
+  }
+  try {
+    const res = await fetch('/api/events/' + encodeURIComponent(eventId));
+    if (res.status === 401) {
+      window.location.href = '/login.html';
+      return;
+    }
+    if (!res.ok) {
+      document.querySelector('#event-name').textContent = 'Event not found';
+      return;
+    }
+    const event = await res.json();
+    document.querySelector('#event-name').textContent = event.name;
+    document.querySelector('#event-date').textContent = formatDate(event.event_date);
+    document.title = event.name + ' — Shah Abhay Photography';
+    if (event.folder_path) {
+      document.querySelector('#scan-folder-btn').title = 'Looks for new images in ' + event.folder_path;
+    }
+    if (event.share_slug) {
+      document.querySelector('#search-gallery-btn').href = '/events/' + encodeURIComponent(event.share_slug);
+    }
+  } catch (err) {
+    document.querySelector('#event-name').textContent = 'Could not load event';
+  }
+}
+
+function statusBadgeHtml(status, faceCount) {
+  if (status === 'processed') {
+    const n = faceCount != null ? faceCount : 0;
+    return '<span class="badge badge-green">' + n + (n === 1 ? ' face' : ' faces') + '</span>';
+  }
+  if (status === 'no_faces') {
+    return '<span class="badge badge-gray">No faces found</span>';
+  }
+  if (status === 'failed') {
+    return '<span class="badge badge-red">Failed</span>';
+  }
+  return '<span class="spinner"></span><span>' + (status === 'processing' ? 'Processing…' : 'Queued…') + '</span>';
+}
+
+function thumbnailHtml(imageId) {
+  const url = '/api/events/' + encodeURIComponent(eventId) + '/images/' + encodeURIComponent(imageId) + '/thumbnail';
+  return '<img class="tile-thumb fade-in" src="' + url + '" alt="" ' +
+    'onerror="this.replaceWith(Object.assign(document.createElement(\'div\'), ' +
+    '{className: \'tile-thumb\', textContent: \'Preview unavailable\'}))">';
+}
+
+// Renders one tile from an image record. `filename` is only known right after an
+// upload (the browser has the File object); images loaded from the corpus list
+// don't have it, so the tile just omits that line for those.
+function renderImageTile(image, filename) {
+  const grid = document.querySelector('#image-tiles');
+  document.querySelector('#no-images-msg').hidden = true;
+
+  const isDone = image.status === 'processed' || image.status === 'no_faces' || image.status === 'failed';
+  const tile = document.createElement('div');
+  tile.className = 'tile';
+  tile.id = 'tile-' + image.id;
+  tile.innerHTML =
+    '<div class="tile-thumb-wrap" id="thumb-wrap-' + image.id + '">' +
+      (isDone && image.status !== 'failed'
+        ? thumbnailHtml(image.id)
+        : '<div class="tile-thumb skeleton"></div>') +
+    '</div>' +
+    '<div class="tile-body">' +
+      (filename
+        ? '<div class="text-muted" style="font-size: 0.8rem; overflow-wrap: anywhere;">' + escapeHtml(filename) + '</div>'
+        : '') +
+      '<div class="loading-line" id="status-' + image.id + '">' + statusBadgeHtml(image.status, image.face_count) + '</div>' +
+      '<button type="button" class="btn tile-delete-btn" data-image-id="' + image.id + '" title="Delete this image">' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>' +
+        '<span>Delete</span>' +
+      '</button>' +
+    '</div>';
+  grid.prepend(tile);
+
+  if (!isDone) {
+    pollStatus(image.id);
+  }
+}
+
+function pollStatus(imageId) {
+  if (activePolls[imageId]) return;
+
+  const tick = async function () {
+    try {
+      const res = await fetch(
+        '/api/events/' + encodeURIComponent(eventId) + '/images/' + encodeURIComponent(imageId) + '/status'
+      );
+      if (res.status === 401) {
+        clearInterval(activePolls[imageId]);
+        delete activePolls[imageId];
+        window.location.href = '/login.html';
+        return;
+      }
+      if (!res.ok) {
+        return; // transient error — keep polling
+      }
+      const data = await res.json();
+      const statusEl = document.querySelector('#status-' + imageId);
+      if (data.status === 'processed' || data.status === 'no_faces' || data.status === 'failed') {
+        clearInterval(activePolls[imageId]);
+        delete activePolls[imageId];
+        const wrap = document.querySelector('#thumb-wrap-' + imageId);
+        if (wrap && data.status !== 'failed') {
+          wrap.innerHTML = thumbnailHtml(imageId);
+        }
+        if (statusEl) statusEl.innerHTML = statusBadgeHtml(data.status, data.face_count);
+      } else if (statusEl) {
+        statusEl.innerHTML = statusBadgeHtml(data.status, data.face_count);
+      }
+    } catch (err) {
+      // network hiccup — keep polling until it succeeds
+    }
+  };
+
+  activePolls[imageId] = setInterval(tick, 2000);
+  tick();
+}
+
+async function loadAllImages() {
+  if (!eventId) return;
+  try {
+    const res = await fetch('/api/events/' + encodeURIComponent(eventId) + '/images');
+    if (res.status === 401) {
+      window.location.href = '/login.html';
+      return;
+    }
+    if (!res.ok) return;
+    const images = await res.json();
+    const grid = document.querySelector('#image-tiles');
+    grid.innerHTML = '';
+    const badge = document.querySelector('#image-count-badge');
+    if (badge) {
+      badge.textContent = images.length + ' photo' + (images.length === 1 ? '' : 's');
+    }
+    const delAllBtn = document.querySelector('#delete-all-images-btn');
+    if (delAllBtn) {
+      delAllBtn.hidden = images.length === 0;
+    }
+    if (!images.length) {
+      document.querySelector('#no-images-msg').hidden = false;
+      return;
+    }
+    document.querySelector('#no-images-msg').hidden = true;
+    // Oldest first, so prepend-per-tile ends up with newest-first display (matches
+    // how newly uploaded/scanned images are added on top afterward).
+    images.slice().reverse().forEach(function (image) { renderImageTile(image); });
+  } catch (err) {
+    // corpus gallery is a nice-to-have on load failure — the rest of the page still works
+  }
+}
+
+document.querySelector('#image-tiles').addEventListener('click', async function (e) {
+  const btn = e.target.closest('.tile-delete-btn');
+  if (!btn) return;
+  const imageId = btn.dataset.imageId;
+  if (!imageId) return;
+
+  const confirmed = typeof Swal !== 'undefined' ? await new Promise(function (resolve) {
+    Swal.fire({
+      title: 'Delete this image?',
+      text: 'This will permanently remove the image from this event, delete its facial embeddings, and remove it from storage.',
+      icon: 'warning',
+      showCancelButton: true,
+      reverseButtons: true,
+      confirmButtonText: 'Yes, delete',
+      cancelButtonText: 'Cancel',
+      buttonsStyling: false,
+      customClass: {
+        popup: 'swal-dark',
+        confirmButton: 'btn btn-danger',
+        cancelButton: 'btn btn-secondary'
+      }
+    }).then(function (result) { resolve(result.isConfirmed); });
+  }) : window.confirm('Are you sure you want to delete this image? This cannot be undone.');
+
+  if (!confirmed) return;
+
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>';
+
+  try {
+    const res = await fetch(
+      '/api/events/' + encodeURIComponent(eventId) + '/images/' + encodeURIComponent(imageId),
+      { method: 'DELETE' }
+    );
+    if (res.status === 401) {
+      window.location.href = '/login.html';
+      return;
+    }
+    if (!res.ok) {
+      alert('Failed to delete image.');
+      btn.disabled = false;
+      btn.innerHTML = '<span>Delete</span>';
+      return;
+    }
+    const tile = document.querySelector('#tile-' + imageId);
+    if (tile) tile.remove();
+    if (activePolls[imageId]) {
+      clearInterval(activePolls[imageId]);
+      delete activePolls[imageId];
+    }
+    const remaining = document.querySelectorAll('#image-tiles .tile').length;
+    const badge = document.querySelector('#image-count-badge');
+    if (badge) {
+      badge.textContent = remaining + ' photo' + (remaining === 1 ? '' : 's');
+    }
+    if (remaining === 0) {
+      document.querySelector('#no-images-msg').hidden = false;
+      const delAll = document.querySelector('#delete-all-images-btn');
+      if (delAll) delAll.hidden = true;
+    }
+  } catch (err) {
+    alert('Error connecting to server.');
+    btn.disabled = false;
+    btn.innerHTML = '<span>Delete</span>';
+  }
+});
+
+const delAllImagesBtn = document.querySelector('#delete-all-images-btn');
+if (delAllImagesBtn) {
+  delAllImagesBtn.addEventListener('click', async function () {
+    const total = document.querySelectorAll('#image-tiles .tile').length;
+    if (total === 0) return;
+    const confirmed = typeof Swal !== 'undefined' ? await new Promise(function (resolve) {
+      Swal.fire({
+        title: 'Delete all ' + total + ' photos?',
+        text: 'This permanently deletes all images from this event, facial vectors, and storage files. This cannot be undone.',
+        icon: 'warning',
+        showCancelButton: true,
+        reverseButtons: true,
+        confirmButtonText: 'Yes, delete all',
+        cancelButtonText: 'Cancel',
+        buttonsStyling: false,
+        customClass: {
+          popup: 'swal-dark',
+          confirmButton: 'btn btn-danger',
+          cancelButton: 'btn btn-secondary'
+        }
+      }).then(function (result) { resolve(result.isConfirmed); });
+    }) : window.confirm('Are you sure you want to delete all ' + total + ' images from this event? This cannot be undone.');
+
+    if (!confirmed) return;
+
+    delAllImagesBtn.disabled = true;
+    delAllImagesBtn.innerHTML = '<span class="spinner"></span> Deleting all…';
+    try {
+      const res = await fetch('/api/events/' + encodeURIComponent(eventId) + '/images', { method: 'DELETE' });
+      if (res.status === 401) {
+        window.location.href = '/login.html';
+        return;
+      }
+      if (!res.ok) {
+        alert('Failed to delete images.');
+        delAllImagesBtn.disabled = false;
+        delAllImagesBtn.textContent = 'Delete All Images';
+        return;
+      }
+      await loadAllImages();
+    } catch (err) {
+      alert('Error connecting to server.');
+      delAllImagesBtn.disabled = false;
+      delAllImagesBtn.textContent = 'Delete All Images';
+    }
+  });
+}
+
+const delDupsBtn = document.querySelector('#delete-duplicates-btn');
+if (delDupsBtn) {
+  delDupsBtn.addEventListener('click', async function () {
+    const originalHtml = delDupsBtn.innerHTML;
+    delDupsBtn.disabled = true;
+    delDupsBtn.innerHTML = '<span class="spinner"></span> Checking…';
+    try {
+      const res = await fetch('/api/events/' + encodeURIComponent(eventId) + '/delete-duplicates', {
+        method: 'POST'
+      });
+      if (res.status === 401) {
+        window.location.href = '/login.html';
+        return;
+      }
+      if (!res.ok) {
+        alert('Failed to clean duplicate photos.');
+        return;
+      }
+      const data = await res.json();
+      const removedDb = data.deleted_images_count || 0;
+      const removedFiles = data.deleted_files_count || 0;
+      if (removedDb > 0 || removedFiles > 0) {
+        alert('Successfully purged ' + removedDb + ' duplicate photo(s) from database and ' + removedFiles + ' duplicate file(s) from disk.');
+        await loadAllImages();
+      } else {
+        alert('No duplicate photos found in this event. All photos are unique!');
+      }
+    } catch (err) {
+      alert('Error connecting to server.');
+    } finally {
+      delDupsBtn.disabled = false;
+      delDupsBtn.innerHTML = originalHtml;
+    }
+  });
+}
+
+const refreshImagesBtn = document.querySelector('#refresh-images-btn');
+if (refreshImagesBtn) {
+  refreshImagesBtn.addEventListener('click', async function () {
+    const icon = refreshImagesBtn.querySelector('.refresh-icon');
+    if (icon) icon.classList.add('spinning');
+    refreshImagesBtn.disabled = true;
+    try {
+      await loadAllImages();
+    } finally {
+      setTimeout(function () {
+        if (icon) icon.classList.remove('spinning');
+        refreshImagesBtn.disabled = false;
+      }, 400);
+    }
+  });
+}
+
+document.querySelector('#upload-btn').addEventListener('click', async function () {
+  const fileInput = document.querySelector('#file-input');
+  const errorEl = document.querySelector('#upload-error');
+  const infoEl = document.querySelector('#upload-info');
+  const btn = document.querySelector('#upload-btn');
+  errorEl.textContent = '';
+  infoEl.textContent = '';
+
+  if (!eventId) {
+    errorEl.textContent = 'No event specified.';
+    return;
+  }
+  if (!fileInput.files || fileInput.files.length === 0) {
+    errorEl.textContent = 'Please choose at least one photo.';
+    return;
+  }
+
+  const formData = new FormData();
+  const fileNames = [];
+  for (let i = 0; i < fileInput.files.length; i++) {
+    formData.append('files', fileInput.files[i]);
+    fileNames.push(fileInput.files[i].name);
+  }
+
+  const originalLabel = btn.textContent;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Uploading…';
+
+  try {
+    const res = await fetch('/api/events/' + encodeURIComponent(eventId) + '/images', {
+      method: 'POST',
+      body: formData
+    });
+    if (res.status === 401) {
+      window.location.href = '/login.html';
+      return;
+    }
+    if (!res.ok) {
+      errorEl.textContent = 'Upload failed. Please try again.';
+      return;
+    }
+    const result = await res.json();
+    (result.created || []).forEach(function (imageId, idx) {
+      renderImageTile({ id: imageId, status: 'pending', face_count: null }, fileNames[idx]);
+    });
+    if (result.duplicates && result.duplicates.length) {
+      infoEl.textContent = result.duplicates.length + ' file(s) were skipped as duplicates.';
+    }
+    fileInput.value = '';
+    await loadAllImages();
+  } catch (err) {
+    errorEl.textContent = 'Could not reach the server.';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = originalLabel;
+  }
+});
+
+document.querySelector('#scan-folder-btn').addEventListener('click', async function () {
+  const btn = document.querySelector('#scan-folder-btn');
+  const resultEl = document.querySelector('#scan-folder-result');
+  const originalLabel = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Scanning…';
+  resultEl.textContent = '';
+
+  try {
+    const res = await fetch('/api/events/' + encodeURIComponent(eventId) + '/scan-folder', {
+      method: 'POST'
+    });
+    if (res.status === 401) {
+      window.location.href = '/login.html';
+      return;
+    }
+    if (!res.ok) {
+      resultEl.textContent = 'Scan failed.';
+      return;
+    }
+    const data = await res.json();
+    const parts = [];
+    if (data.found > 0) parts.push('Found ' + data.found + ' new photo(s)');
+    if (data.deleted > 0) parts.push('Removed ' + data.deleted + ' deleted photo(s)');
+    if (data.duplicates_deleted > 0) parts.push('Deleted ' + data.duplicates_deleted + ' duplicate photo(s) from disk/DB');
+    resultEl.textContent = parts.length ? parts.join(', ') + ' — sync complete.' : 'Folder and database are in sync.';
+    await loadAllImages();
+  } catch (err) {
+    resultEl.textContent = 'Could not reach the server.';
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = originalLabel;
+  }
+});
+
+document.querySelector('#logout-link').addEventListener('click', async function (e) {
+  e.preventDefault();
+  try { await fetch('/api/auth/logout'); } catch (err) {}
+  window.location.href = '/login.html';
+});
+
+document.addEventListener('DOMContentLoaded', async function () {
+  loadEvent();
+  await loadAllImages();
+  // Auto-sync folder on page load so disk changes immediately reflect
+  try {
+    const res = await fetch('/api/events/' + encodeURIComponent(eventId) + '/scan-folder', { method: 'POST' });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.found > 0 || data.deleted > 0) {
+        await loadAllImages();
+      }
+    }
+  } catch (e) {}
+});
+</script>
+</body>
+</html>

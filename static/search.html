@@ -1,0 +1,1620 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Find Your Photos — Shah Abhay Photography</title>
+  <link rel="stylesheet" href="/theme.css">
+  <style>
+    /* =========================================================================
+       "SMILE PLEASE" CAMERA CLICK LOADING SCREEN
+       ========================================================================= */
+    .camera-loader-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 99999999;
+      background: radial-gradient(circle at 50% 45%, #052130 0%, #00121B 75%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.55s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.55s ease, filter 0.55s ease;
+      overflow: hidden;
+      user-select: none;
+      cursor: pointer;
+    }
+
+    .camera-loader-overlay.fade-out {
+      opacity: 0;
+      transform: scale(1.05);
+      filter: blur(10px);
+      pointer-events: none;
+    }
+
+    /* Viewfinder HUD Container */
+    .loader-viewfinder {
+      position: relative;
+      width: min(360px, 88vw);
+      border: 1px solid rgba(0, 237, 100, 0.2);
+      border-radius: 20px;
+      background: rgba(13, 31, 42, 0.6);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.75), inset 0 0 30px rgba(0, 237, 100, 0.04);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 26px 20px 22px;
+    }
+
+    /* Viewfinder Corner Brackets */
+    .vf-corner {
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      border-color: #00ED64;
+      pointer-events: none;
+      filter: drop-shadow(0 0 4px rgba(0, 237, 100, 0.6));
+    }
+    .vf-tl { top: 12px; left: 12px; border-top: 2px solid; border-left: 2px solid; border-top-left-radius: 4px; }
+    .vf-tr { top: 12px; right: 12px; border-top: 2px solid; border-right: 2px solid; border-top-right-radius: 4px; }
+    .vf-bl { bottom: 12px; left: 12px; border-bottom: 2px solid; border-left: 2px solid; border-bottom-left-radius: 4px; }
+    .vf-br { bottom: 12px; right: 12px; border-bottom: 2px solid; border-right: 2px solid; border-bottom-right-radius: 4px; }
+
+    /* HUD Top Status */
+    .loader-rec-indicator {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.65rem;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: #0498EC;
+      margin-bottom: 4px;
+    }
+    .rec-dot {
+      width: 7px;
+      height: 7px;
+      background: #00ED64;
+      border-radius: 50%;
+      box-shadow: 0 0 8px #00ED64;
+      animation: recBlink 0.9s ease-in-out infinite alternate;
+    }
+    @keyframes recBlink {
+      0% { opacity: 0.3; transform: scale(0.85); }
+      100% { opacity: 1; transform: scale(1.15); }
+    }
+
+    /* =========================================================================
+       REALISTIC CAMERA GRAPHIC
+       ========================================================================= */
+    .loader-camera {
+      position: relative;
+      width: 172px;
+      height: 124px;
+      margin: 8px 0 18px;
+      animation: cameraFloat 2.6s ease-in-out infinite alternate;
+      filter: drop-shadow(0 15px 30px rgba(0, 0, 0, 0.7));
+    }
+    @keyframes cameraFloat {
+      0% { transform: translateY(0px); }
+      100% { transform: translateY(-5px); }
+    }
+
+    /* Top Plate Controls */
+    .camera-top-plate {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 16px;
+      z-index: 3;
+    }
+
+    /* Shutter Release Button */
+    .camera-shutter-btn {
+      position: absolute;
+      left: 18px;
+      bottom: 0;
+      width: 22px;
+      height: 9px;
+      background: linear-gradient(180deg, #e4e8ec 0%, #7d8590 100%);
+      border-radius: 4px 4px 0 0;
+      border: 1px solid #9aa5b1;
+      border-bottom: none;
+      box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.8);
+      transition: transform 0.08s ease, height 0.08s ease;
+    }
+    .camera-shutter-btn.pressed {
+      transform: translateY(5px);
+      height: 4px;
+    }
+
+    /* Center Hot-shoe Mount */
+    .camera-hotshoe {
+      position: absolute;
+      left: 50%;
+      bottom: 0;
+      transform: translateX(-50%);
+      width: 24px;
+      height: 6px;
+      background: #1e2630;
+      border: 1px solid #485361;
+      border-radius: 2px 2px 0 0;
+    }
+
+    /* Right Mode Dial */
+    .camera-dial {
+      position: absolute;
+      right: 18px;
+      bottom: 0;
+      width: 20px;
+      height: 7px;
+      background: repeating-linear-gradient(90deg, #2b3440 0px, #2b3440 2px, #526070 2px, #526070 4px);
+      border-radius: 2px 2px 0 0;
+      border: 1px solid #627282;
+      border-bottom: none;
+    }
+
+    /* Main Camera Body */
+    .camera-body {
+      position: absolute;
+      top: 14px;
+      left: 0;
+      width: 172px;
+      height: 110px;
+      background: linear-gradient(180deg, #1c2633 0%, #0d1620 100%);
+      border: 1.5px solid rgba(255, 255, 255, 0.15);
+      border-radius: 14px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 8px 24px rgba(0, 0, 0, 0.65);
+      transition: transform 0.12s ease;
+    }
+    .camera-body.recoil {
+      transform: scale(0.97) translateY(-3px);
+    }
+
+    /* Textured Leatherette Grip Area */
+    .camera-grip-texture {
+      position: absolute;
+      top: 20px;
+      left: 6px;
+      right: 6px;
+      bottom: 6px;
+      background: radial-gradient(#15212d 15%, #081119 80%);
+      border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      background-image: radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1px);
+      background-size: 4px 4px;
+    }
+
+    /* Viewfinder Window */
+    .camera-vf-window {
+      position: absolute;
+      top: 7px;
+      left: 14px;
+      width: 17px;
+      height: 11px;
+      border-radius: 3px;
+      background: linear-gradient(135deg, #02384f 0%, #00121B 100%);
+      border: 1px solid rgba(4, 152, 236, 0.55);
+      box-shadow: inset 0 0 5px rgba(4, 152, 236, 0.4);
+    }
+
+    /* AF Assist / Tally Lamp */
+    .camera-af-lamp {
+      position: absolute;
+      top: 8px;
+      right: 48px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #ff334b;
+      box-shadow: 0 0 8px #ff334b;
+      animation: afLampBlink 0.9s ease-in-out infinite alternate;
+    }
+    @keyframes afLampBlink {
+      0% { opacity: 0.35; transform: scale(0.85); box-shadow: 0 0 3px #ff334b; }
+      100% { opacity: 1; transform: scale(1.1); box-shadow: 0 0 12px #ff334b, 0 0 20px rgba(255, 51, 75, 0.5); }
+    }
+
+    /* Built-in Xenon Flash Window */
+    .camera-flash-unit {
+      position: absolute;
+      top: 6px;
+      right: 12px;
+      width: 28px;
+      height: 14px;
+      background: linear-gradient(180deg, #e8f4f8 0%, #a4b8c4 100%);
+      border: 1px solid #7d8fa0;
+      border-radius: 3px;
+      box-shadow: inset 0 0 4px rgba(0, 0, 0, 0.4);
+      overflow: hidden;
+      transition: background 0.04s, box-shadow 0.04s;
+    }
+    .flash-reflector {
+      position: absolute;
+      inset: 1px;
+      background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.5) 0px, rgba(255, 255, 255, 0.5) 2px, transparent 2px, transparent 4px);
+    }
+    .camera-flash-unit.flash-burst {
+      background: #ffffff !important;
+      box-shadow: 0 0 40px 20px #ffffff, 0 0 80px 40px rgba(4, 152, 236, 0.8) !important;
+    }
+
+    /* Protruding 3D Camera Lens Barrel */
+    .camera-lens-barrel {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -40%);
+      width: 86px;
+      height: 86px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 45% 45%, #253342 0%, #0d1720 70%, #050c12 100%);
+      border: 3px solid #38495a;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.85), inset 0 0 10px rgba(0, 0, 0, 0.8);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 5;
+    }
+
+    /* Metallic Focus / Zoom Rings */
+    .lens-barrel-ring {
+      position: absolute;
+      border-radius: 50%;
+      pointer-events: none;
+    }
+    .lens-barrel-ring.ring-1 {
+      inset: 3px;
+      border: 1.5px dashed rgba(255, 255, 255, 0.35);
+      animation: rotateLensRing 10s linear infinite;
+    }
+    @keyframes rotateLensRing {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    .lens-barrel-ring.ring-2 {
+      inset: 8px;
+      border: 1px solid rgba(4, 152, 236, 0.45);
+    }
+
+    /* Front Optical Glass Element */
+    .lens-front-element {
+      position: relative;
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #083b54 0%, #001e2e 45%, #000c14 100%);
+      box-shadow: inset 0 0 20px rgba(4, 152, 236, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    /* Glass Surface Reflection */
+    .lens-glass-reflection {
+      position: absolute;
+      top: 4px;
+      left: 7px;
+      width: 22px;
+      height: 14px;
+      border-radius: 50%;
+      background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 75%);
+      transform: rotate(-30deg);
+      pointer-events: none;
+    }
+
+    /* Inner Aperture / Sensor Core */
+    .lens-aperture-core {
+      position: relative;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(4, 152, 236, 0.85);
+      background: radial-gradient(circle, #0498EC 10%, #00121B 80%);
+      box-shadow: 0 0 10px rgba(4, 152, 236, 0.6);
+      transition: transform 0.16s ease, border-width 0.16s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .lens-aperture-core.snap-shut {
+      transform: scale(0.2) rotate(45deg);
+      border-width: 4px;
+      background: #0498EC;
+    }
+
+    .lens-crosshair-center {
+      width: 8px;
+      height: 8px;
+      position: relative;
+    }
+    .lens-crosshair-center::before,
+    .lens-crosshair-center::after {
+      content: '';
+      position: absolute;
+      background: #0498EC;
+    }
+    .lens-crosshair-center::before { top: 3.5px; left: 0; right: 0; height: 1px; }
+    .lens-crosshair-center::after { left: 3.5px; top: 0; bottom: 0; width: 1px; }
+
+    /* Camera Brand Badge */
+    .camera-brand-badge {
+      position: absolute;
+      bottom: 7px;
+      right: 12px;
+      font-size: 0.55rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: rgba(255, 255, 255, 0.4);
+      font-family: monospace;
+    }
+
+    .loader-title {
+      font-size: clamp(1.4rem, 4.5vw, 1.85rem);
+      font-weight: 800;
+      letter-spacing: -0.01em;
+      margin: 0 0 6px;
+      color: #fff;
+      background: linear-gradient(135deg, #ffffff 40%, #00ED64 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      text-align: center;
+      animation: pulseTitle 1.2s ease-in-out infinite alternate;
+    }
+    @keyframes pulseTitle {
+      0% { transform: scale(0.98); }
+      100% { transform: scale(1.02); }
+    }
+
+    .loader-sub {
+      font-size: 0.76rem;
+      color: #9EB0B7;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      margin: 0;
+      text-align: center;
+    }
+
+    /* Strobe Camera Flash Curtain */
+    .camera-strobe-flash {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 100000000;
+      background: #ffffff;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.38s ease-out;
+    }
+    .camera-strobe-flash.trigger-flash {
+      opacity: 0.98;
+      transition: opacity 0.04s ease-in;
+    }
+
+    /* Camera Zoom-Through on Shutter Fire */
+    .camera-loader-overlay.zoom-through {
+      transform: scale(3.5);
+      opacity: 0;
+      filter: blur(18px);
+      pointer-events: none;
+      transition: transform 0.65s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.45s ease-out, filter 0.65s ease;
+    }
+
+    /* =========================================================================
+       "WHOOSH OUT FROM CAMERA" COMPONENT EMERGENCE ANIMATION
+       ========================================================================= */
+    .page-whoosh-out {
+      animation: cameraWhooshEmerge 0.88s cubic-bezier(0.12, 0.96, 0.24, 1.02) forwards;
+      transform-origin: 50% 42vh;
+      will-change: transform, opacity, filter;
+    }
+
+    @keyframes cameraWhooshEmerge {
+      0% {
+        opacity: 0;
+        transform: scale(0.04) translateY(20px);
+        filter: brightness(3.8) contrast(1.3) blur(18px);
+      }
+      30% {
+        opacity: 1;
+        filter: brightness(2) contrast(1.2) blur(6px);
+      }
+      75% {
+        transform: scale(1.025) translateY(-3px);
+        filter: brightness(1.1) contrast(1.05) blur(0px);
+      }
+      100% {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+        filter: brightness(1) contrast(1) blur(0px);
+      }
+    }
+
+    .page-whoosh-out .search-card {
+      animation: whooshSearchCard 0.88s cubic-bezier(0.15, 1, 0.3, 1) forwards;
+      transform-origin: center top;
+    }
+    @keyframes whooshSearchCard {
+      0% { opacity: 0; transform: scale(0.7) translateY(40px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    .page-whoosh-out .studio-tag {
+      animation: whooshTagSlide 0.75s cubic-bezier(0.15, 1, 0.3, 1) forwards;
+    }
+    @keyframes whooshTagSlide {
+      0% { opacity: 0; transform: translateY(-30px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+
+    .page-whoosh-out .scan-graphic {
+      animation: whooshGraphicPop 0.85s cubic-bezier(0.15, 1, 0.3, 1) forwards;
+    }
+    @keyframes whooshGraphicPop {
+      0% { opacity: 0; transform: scale(0.5); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+  </style>
+</head>
+
+<body>
+  <!-- Smile Please! Camera Click Loading Screen -->
+  <div id="camera-loader" class="camera-loader-overlay" aria-hidden="true">
+    <div class="loader-viewfinder">
+      <div class="vf-corner vf-tl"></div>
+      <div class="vf-corner vf-tr"></div>
+      <div class="vf-corner vf-bl"></div>
+      <div class="vf-corner vf-br"></div>
+
+      <div class="loader-rec-indicator">
+        <span class="rec-dot"></span>
+        <span>SHUTTER READY &bull; AUTOFOCUS</span>
+      </div>
+
+      <!-- Realistic Camera Graphic -->
+      <div class="loader-camera" id="loader-camera">
+        <!-- Top Plate with Shutter Button, Hotshoe, Dial -->
+        <div class="camera-top-plate">
+          <div class="camera-shutter-btn" id="camera-shutter-btn"></div>
+          <div class="camera-hotshoe"></div>
+          <div class="camera-dial"></div>
+        </div>
+
+        <!-- Camera Body -->
+        <div class="camera-body" id="camera-body">
+          <div class="camera-vf-window"></div>
+          <div class="camera-af-lamp"></div>
+          <div class="camera-flash-unit" id="camera-flash-unit">
+            <div class="flash-reflector"></div>
+          </div>
+          <div class="camera-grip-texture"></div>
+
+          <!-- Multi-Element Camera Lens -->
+          <div class="camera-lens-barrel">
+            <div class="lens-barrel-ring ring-1"></div>
+            <div class="lens-barrel-ring ring-2"></div>
+            <div class="lens-front-element">
+              <div class="lens-glass-reflection"></div>
+              <div class="lens-aperture-core" id="lens-aperture-core">
+                <div class="lens-crosshair-center"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="camera-brand-badge">EST. 1986</div>
+        </div>
+      </div>
+
+      <h2 class="loader-title">Smile Please&hellip;</h2>
+      <p class="loader-sub">Shah Abhay Photography &bull; Since 1986</p>
+    </div>
+  </div>
+
+  <!-- Camera Strobe Flash Curtain -->
+  <div class="camera-strobe-flash" id="strobe-flash"></div>
+
+  <div class="glow-backdrop" aria-hidden="true"></div>
+
+  <main class="search-shell" id="search-main">
+
+    <section id="form-state" class="search-hero">
+      <div class="studio-tag">Shah Abhay Photography</div>
+      <svg class="scan-graphic" viewBox="0 0 320 380" aria-hidden="true">
+        <defs>
+          <linearGradient id="scanGrad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="currentColor" stop-opacity="0" />
+            <stop offset="50%" stop-color="currentColor" stop-opacity="1" />
+            <stop offset="100%" stop-color="currentColor" stop-opacity="0" />
+          </linearGradient>
+        </defs>
+        <!-- corner viewfinder brackets -->
+        <path d="M14 34V18a4 4 0 0 1 4-4h16" fill="none" stroke="currentColor" stroke-width="2.5"
+          stroke-linecap="round" />
+        <path d="M306 34V18a4 4 0 0 0-4-4h-16" fill="none" stroke="currentColor" stroke-width="2.5"
+          stroke-linecap="round" />
+        <path d="M14 346v16a4 4 0 0 0 4 4h16" fill="none" stroke="currentColor" stroke-width="2.5"
+          stroke-linecap="round" />
+        <path d="M306 346v16a4 4 0 0 1-4 4h-16" fill="none" stroke="currentColor" stroke-width="2.5"
+          stroke-linecap="round" />
+        <!-- abstract face outline -->
+        <ellipse cx="160" cy="175" rx="98" ry="128" fill="none" stroke="currentColor" stroke-width="1.6"
+          stroke-dasharray="5 9" />
+        <!-- landmark mesh -->
+        <g stroke="currentColor" stroke-width="1">
+          <line x1="122" y1="145" x2="198" y2="145" />
+          <line x1="122" y1="145" x2="160" y2="188" />
+          <line x1="198" y1="145" x2="160" y2="188" />
+          <line x1="160" y1="188" x2="132" y2="228" />
+          <line x1="160" y1="188" x2="188" y2="228" />
+          <line x1="132" y1="228" x2="160" y2="236" />
+          <line x1="188" y1="228" x2="160" y2="236" />
+        </g>
+        <g fill="currentColor">
+          <circle cx="122" cy="145" r="4" />
+          <circle cx="198" cy="145" r="4" />
+          <circle cx="160" cy="188" r="4" />
+          <circle cx="132" cy="228" r="4" />
+          <circle cx="188" cy="228" r="4" />
+          <circle cx="160" cy="236" r="4" />
+        </g>
+        <!-- scanning sweep -->
+        <rect class="scan-sweep" x="24" y="0" width="272" height="3" fill="url(#scanGrad)" />
+      </svg>
+
+      <div class="hero-icon-badge" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+          stroke-linejoin="round">
+          <path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" />
+          <circle cx="12" cy="13.5" r="3.5" />
+        </svg>
+      </div>
+      <h1 id="event-title">Find Your Photos</h1>
+      <p class="text-muted" id="event-date"></p>
+      <p class="hero-tagline">Upload a photo or selfie and we'll instantly find every photo you're in — powered by Shah Abhay
+        Photography face recognition.</p>
+
+      <div class="card search-card">
+        <form id="search-form" novalidate>
+          <div class="selfie-drop" id="selfie-drop">
+            <input type="file" id="selfie-file" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;">
+            <input type="file" id="selfie-camera" accept="image/*" capture="user" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;">
+            <div id="selfie-placeholder" class="selfie-drop-placeholder">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M4 8h3l1.5-2h5" />
+                <path d="M4 8a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3" />
+                <circle cx="9.5" cy="13.5" r="3.2" />
+                <path d="M18 3v6M15 6h6" />
+              </svg>
+              <strong>Upload a photo or take a selfie</strong>
+              <small>Select from your photo gallery or use your camera</small>
+              <div class="selfie-actions-row">
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-choose-file">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                    <circle cx="8.5" cy="8.5" r="1.5"/>
+                    <polyline points="21 15 16 10 5 21"/>
+                  </svg>
+                  Choose from Photos
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-take-selfie">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                    <circle cx="12" cy="13" r="4"/>
+                  </svg>
+                  Take Selfie
+                </button>
+              </div>
+            </div>
+            <div id="selfie-preview" class="selfie-preview-frame" hidden>
+              <img id="selfie-preview-img" alt="Your photo">
+              <span class="vf-corner tl"></span><span class="vf-corner tr"></span>
+              <span class="vf-corner bl"></span><span class="vf-corner br"></span>
+            </div>
+            <div id="selfie-change-bar" class="selfie-change-bar" hidden>
+              <button type="button" class="btn btn-secondary btn-xs" id="btn-change-file">Change Photo</button>
+              <button type="button" class="btn btn-secondary btn-xs" id="btn-change-selfie">Retake Selfie</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="name">Your Name</label>
+            <input type="text" id="name" name="name" autocomplete="name" required>
+          </div>
+          <div class="field">
+            <label for="phone">Phone Number</label>
+            <input type="tel" id="phone" name="phone" autocomplete="tel" required>
+          </div>
+
+          <button type="submit" class="btn btn-block btn-lg" id="submit-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              stroke-linejoin="round">
+              <circle cx="11" cy="11" r="7" />
+              <path d="M21 21l-4.3-4.3" />
+            </svg>
+            Find My Photos
+          </button>
+
+          <div class="scan-overlay" id="scan-overlay">
+            <div class="scan-ring" aria-hidden="true"></div>
+            <p>Scanning your photo and searching the event gallery…</p>
+          </div>
+
+          <div class="form-error" id="form-error" role="alert"></div>
+        </form>
+
+        <p class="privacy-note">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+            stroke-linejoin="round">
+            <rect x="5" y="11" width="14" height="9" rx="2" />
+            <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+          </svg>
+          <span>Your photo is only used to match your face against this event's photos. It's processed on this event's
+            own server — nothing is sent to a third party.</span>
+        </p>
+
+        <div style="margin-top: 18px; text-align: center;">
+          <button type="button" class="btn btn-secondary btn-block" id="hero-view-all-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              stroke-linejoin="round" style="width:18px;height:18px;">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+            Browse All Event Photos
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section id="results-state" class="search-shell wide" hidden style="padding:0;">
+      <div class="page-header results-header">
+        <div>
+          <h2 id="results-heading">Your Photos</h2>
+          <p class="text-muted" id="results-subheading"></p>
+        </div>
+        <div class="results-actions">
+          <button type="button" class="btn btn-blue btn-sm" id="download-all-btn" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              stroke-linejoin="round">
+              <path d="M12 3v12" />
+              <path d="M7 10l5 5 5-5" />
+              <path d="M5 21h14" />
+            </svg>
+            Download All as ZIP (<span id="download-all-count">0</span>)
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" id="results-view-all-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              stroke-linejoin="round">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+            View All Photos
+          </button>
+          <button type="button" class="btn btn-blue btn-sm" id="see-my-photos-btn" hidden style="display: none;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              stroke-linejoin="round">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+              <circle cx="12" cy="7" r="4" />
+            </svg>
+            See Only My Photos (<span id="my-photos-count">0</span>)
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" id="search-again-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              stroke-linejoin="round">
+              <path d="M21 12a9 9 0 1 1-2.6-6.36" />
+              <path d="M21 4v6h-6" />
+            </svg>
+            Search Again
+          </button>
+        </div>
+      </div>
+      <div class="empty-state" id="results-empty" hidden>
+        <div class="empty-state-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"
+            stroke-linejoin="round">
+            <rect x="3" y="5" width="18" height="14" rx="2" />
+            <circle cx="9" cy="10" r="2" />
+            <path d="M21 16l-5-4-4 3-3-2-5 4" />
+            <path d="M3 3l18 18" />
+          </svg>
+        </div>
+        <p>No matching photos found in this event yet.</p>
+        <p class="text-muted" style="font-size:0.85rem;">New photos are added over time — check back later, or try a
+          clearer, front-facing selfie.</p>
+      </div>
+      <div class="tile-grid" id="results-grid"></div>
+    </section>
+
+    <footer class="search-footer">
+      <p>Photography by <strong>Shah Abhay Photography</strong> &bull; Developed by <strong>Kalash Shah</strong></p>
+    </footer>
+  </main>
+
+  <div class="lightbox-overlay" id="lightbox-overlay" hidden>
+    <button type="button" class="lightbox-close" id="lightbox-close" aria-label="Close">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+        stroke-linejoin="round">
+        <path d="M18 6 6 18M6 6l12 12" />
+      </svg>
+    </button>
+    <div class="lightbox-content">
+      <div class="lightbox-img-wrap" id="lightbox-img-wrap">
+        <div class="scan-ring" aria-hidden="true"></div>
+      </div>
+      <button type="button" class="btn btn-lg" id="lightbox-download-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+          stroke-linejoin="round">
+          <path d="M12 3v12" />
+          <path d="M7 10l5 5 5-5" />
+          <path d="M5 21h14" />
+        </svg>
+        Download
+      </button>
+    </div>
+  </div>
+
+  <script>
+    function getShareSlug() {
+      const path = window.location.pathname;
+      const match = path.match(/\/events\/([^\/]+)\/?$/);
+      if (match && match[1]) {
+        return decodeURIComponent(match[1]);
+      }
+      const params = new URLSearchParams(window.location.search);
+      return params.get('slug') || params.get('share_slug') || '';
+    }
+
+    const slug = getShareSlug();
+    let searcherToken = null;
+    let currentRunId = null;
+    let searchResults = [];
+    let myMatchedResults = [];
+    let eventName = '';
+
+    function formatDate(iso) {
+      if (!iso) return '';
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return String(iso).slice(0, 10);
+      return d.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+    }
+
+    async function loadEventHeader() {
+      const titleEl = document.querySelector('#event-title');
+      const dateEl = document.querySelector('#event-date');
+      if (!slug) {
+        titleEl.textContent = 'Find Your Photos';
+        return;
+      }
+      try {
+        const res = await fetch('/api/public/events/' + encodeURIComponent(slug));
+        if (res.ok) {
+          const data = await res.json();
+          eventName = data.name || '';
+          titleEl.textContent = eventName || 'Find Your Photos';
+          if (data.event_date) dateEl.textContent = formatDate(data.event_date);
+        } else {
+          titleEl.textContent = 'Find Your Photos';
+        }
+      } catch (err) {
+        titleEl.textContent = 'Find Your Photos';
+      }
+    }
+
+    async function tryRestoreSession() {
+      if (!slug) return;
+      let token = null;
+      let runId = null;
+      try {
+        token = sessionStorage.getItem('searcher_token_' + slug);
+        runId = sessionStorage.getItem('searcher_run_' + slug);
+      } catch (err) {
+        return;
+      }
+      if (!token || !runId) return;
+
+      try {
+        const res = await fetch('/api/public/search-runs/' + encodeURIComponent(runId) + '/results', {
+          headers: { 'X-Searcher-Token': token }
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        searcherToken = token;
+        currentRunId = runId;
+        myMatchedResults = data.results || data || [];
+        showResults(myMatchedResults, false);
+      } catch (err) {
+        // stay on the form if restoring fails
+      }
+    }
+
+    // --- Photo / Selfie selection & preview -------------------------------------
+
+    let selectedPhotoFile = null;
+
+    function setPhotoFile(file) {
+      selectedPhotoFile = file || null;
+      const placeholder = document.querySelector('#selfie-placeholder');
+      const preview = document.querySelector('#selfie-preview');
+      const previewImg = document.querySelector('#selfie-preview-img');
+      const changeBar = document.querySelector('#selfie-change-bar');
+      if (!file) {
+        if (placeholder) placeholder.hidden = false;
+        if (preview) preview.hidden = true;
+        if (changeBar) changeBar.hidden = true;
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = function () {
+        if (previewImg) previewImg.src = reader.result;
+        if (placeholder) placeholder.hidden = true;
+        if (preview) preview.hidden = false;
+        if (changeBar) changeBar.hidden = false;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    const fileInput = document.querySelector('#selfie-file');
+    const cameraInput = document.querySelector('#selfie-camera');
+
+    if (fileInput) {
+      fileInput.addEventListener('change', function (e) {
+        if (e.target.files && e.target.files[0]) {
+          setPhotoFile(e.target.files[0]);
+        }
+      });
+    }
+
+    if (cameraInput) {
+      cameraInput.addEventListener('change', function (e) {
+        if (e.target.files && e.target.files[0]) {
+          setPhotoFile(e.target.files[0]);
+        }
+      });
+    }
+
+    const btnChooseFile = document.querySelector('#btn-choose-file');
+    if (btnChooseFile && fileInput) {
+      btnChooseFile.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        fileInput.value = '';
+        fileInput.click();
+      });
+    }
+
+    const btnTakeSelfie = document.querySelector('#btn-take-selfie');
+    if (btnTakeSelfie && cameraInput) {
+      btnTakeSelfie.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        cameraInput.value = '';
+        cameraInput.click();
+      });
+    }
+
+    const btnChangeFile = document.querySelector('#btn-change-file');
+    if (btnChangeFile && fileInput) {
+      btnChangeFile.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        fileInput.value = '';
+        fileInput.click();
+      });
+    }
+
+    const btnChangeSelfie = document.querySelector('#btn-change-selfie');
+    if (btnChangeSelfie && cameraInput) {
+      btnChangeSelfie.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        cameraInput.value = '';
+        cameraInput.click();
+      });
+    }
+
+    // --- Drag-and-drop onto the dropzone (desktop) -----------------------------
+
+    (function () {
+      const dropzone = document.querySelector('#selfie-drop');
+      if (!dropzone) return;
+
+      dropzone.addEventListener('click', function (e) {
+        if (e.target.closest('button')) return;
+        if (fileInput) {
+          fileInput.value = '';
+          fileInput.click();
+        }
+      });
+
+      ['dragenter', 'dragover'].forEach(function (evt) {
+        dropzone.addEventListener(evt, function (e) {
+          e.preventDefault();
+          dropzone.classList.add('drag-active');
+        });
+      });
+      ['dragleave', 'dragend'].forEach(function (evt) {
+        dropzone.addEventListener(evt, function () {
+          dropzone.classList.remove('drag-active');
+        });
+      });
+      dropzone.addEventListener('drop', function (e) {
+        e.preventDefault();
+        dropzone.classList.remove('drag-active');
+        const files = e.dataTransfer && e.dataTransfer.files;
+        if (files && files.length && files[0].type.startsWith('image/')) {
+          setPhotoFile(files[0]);
+        }
+      });
+    })();
+
+    // --- Subtle cursor-parallax on the background glow (skipped for
+    // prefers-reduced-motion, and inert by nature on touch-only devices since
+    // they don't fire meaningful mousemove events) ------------------------------
+
+    (function () {
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      let pending = false;
+      let lastEvent = null;
+      document.addEventListener('mousemove', function (e) {
+        lastEvent = e;
+        if (pending) return;
+        pending = true;
+        requestAnimationFrame(function () {
+          const x = (lastEvent.clientX / window.innerWidth - 0.5) * 2;
+          const y = (lastEvent.clientY / window.innerHeight - 0.5) * 2;
+          document.documentElement.style.setProperty('--parallax-x', (x * 12).toFixed(1) + 'px');
+          document.documentElement.style.setProperty('--parallax-y', (y * 12).toFixed(1) + 'px');
+          pending = false;
+        });
+      });
+    })();
+
+    // --- Submit / loading -------------------------------------------------------
+
+    function setFormLoading(isLoading) {
+      const form = document.querySelector('#search-form');
+      const overlay = document.querySelector('#scan-overlay');
+      const fields = form.querySelectorAll('.field, .selfie-drop');
+      const submitBtn = document.querySelector('#submit-btn');
+      const hero = document.querySelector('#form-state');
+      if (isLoading) {
+        fields.forEach(function (el) { el.style.display = 'none'; });
+        submitBtn.style.display = 'none';
+        overlay.classList.add('active');
+        hero.classList.add('scanning');
+      } else {
+        fields.forEach(function (el) { el.style.display = ''; });
+        submitBtn.style.display = '';
+        overlay.classList.remove('active');
+        hero.classList.remove('scanning');
+      }
+    }
+
+    document.querySelector('#search-form').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      const errorEl = document.querySelector('#form-error');
+      const nameInput = document.querySelector('#name');
+      const phoneInput = document.querySelector('#phone');
+      errorEl.textContent = '';
+
+      if (!selectedPhotoFile) {
+        errorEl.textContent = 'Please choose a photo or take a selfie.';
+        return;
+      }
+      if (!slug) {
+        errorEl.textContent = 'This link is missing its event code and cannot be submitted.';
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append('name', nameInput.value.trim());
+      formData.append('phone', phoneInput.value.trim());
+      formData.append('selfie', selectedPhotoFile);
+
+      setFormLoading(true);
+
+      try {
+        const res = await fetch('/api/public/events/' + encodeURIComponent(slug) + '/search', {
+          method: 'POST',
+          body: formData
+        });
+
+        if (res.status === 422) {
+          setFormLoading(false);
+          errorEl.textContent = 'No face detected — please retake your photo or choose another, facing the camera with good lighting.';
+          setPhotoFile(null);
+          if (fileInput) fileInput.value = '';
+          if (cameraInput) cameraInput.value = '';
+          return;
+        }
+
+        if (!res.ok) {
+          setFormLoading(false);
+          errorEl.textContent = 'Something went wrong. Please try again.';
+          return;
+        }
+
+        const data = await res.json();
+        searcherToken = data.searcher_token;
+        currentRunId = data.run_id;
+        try {
+          sessionStorage.setItem('searcher_token_' + slug, data.searcher_token);
+          sessionStorage.setItem('searcher_run_' + slug, data.run_id);
+        } catch (err) {
+          // sessionStorage unavailable (private browsing, etc.) — still works for this page load
+        }
+        setFormLoading(false);
+        myMatchedResults = data.results || [];
+        showResults(myMatchedResults, false);
+      } catch (err) {
+        setFormLoading(false);
+        errorEl.textContent = 'Could not reach the server. Please check your connection and try again.';
+      }
+    });
+
+    // --- Results ----------------------------------------------------------------
+
+    function showResults(results, isAllPhotosView) {
+      searchResults = results || [];
+      const formSection = document.querySelector('#form-state');
+      const resultsSection = document.querySelector('#results-state');
+      const grid = document.querySelector('#results-grid');
+      const emptyEl = document.querySelector('#results-empty');
+      const heading = document.querySelector('#results-heading');
+      const subheading = document.querySelector('#results-subheading');
+      const downloadAllBtn = document.querySelector('#download-all-btn');
+      const downloadAllCount = document.querySelector('#download-all-count');
+      const resultsViewAllBtn = document.querySelector('#results-view-all-btn');
+      const seeMyPhotosBtn = document.querySelector('#see-my-photos-btn');
+      const myPhotosCount = document.querySelector('#my-photos-count');
+
+      const mainShell = document.querySelector('#search-main') || document.querySelector('.search-shell');
+      if (mainShell) mainShell.classList.add('wide');
+
+      formSection.hidden = true;
+      resultsSection.hidden = false;
+      resultsSection.classList.remove('fade-in');
+      void resultsSection.offsetWidth; // restart the animation on repeat transitions
+      resultsSection.classList.add('fade-in');
+
+      if (isAllPhotosView) {
+        if (resultsViewAllBtn) {
+          resultsViewAllBtn.hidden = true;
+          resultsViewAllBtn.style.display = 'none';
+        }
+        if (seeMyPhotosBtn) {
+          seeMyPhotosBtn.hidden = false;
+          seeMyPhotosBtn.style.display = 'inline-flex';
+          if (myPhotosCount) {
+            myPhotosCount.textContent = myMatchedResults ? myMatchedResults.length : 0;
+          }
+        }
+      } else {
+        if (resultsViewAllBtn) {
+          resultsViewAllBtn.hidden = false;
+          resultsViewAllBtn.style.display = '';
+        }
+        if (seeMyPhotosBtn) {
+          seeMyPhotosBtn.hidden = true;
+          seeMyPhotosBtn.style.display = 'none';
+        }
+      }
+
+      grid.innerHTML = '';
+      if (!searchResults.length) {
+        heading.innerHTML = isAllPhotosView ? 'No photos in this event' : 'No photos found';
+        subheading.textContent = eventName ? ('in ' + eventName) : '';
+        emptyEl.hidden = false;
+        if (downloadAllBtn) downloadAllBtn.hidden = true;
+        return;
+      }
+      emptyEl.hidden = true;
+      if (isAllPhotosView) {
+        heading.innerHTML = 'All Event Photos (<span class="accent">' + searchResults.length + '</span>)';
+      } else {
+        heading.innerHTML = 'We found <span class="accent">' + searchResults.length + '</span> photo' +
+          (searchResults.length === 1 ? '' : 's') + ' of you!';
+      }
+      subheading.textContent = eventName ? ('from ' + eventName) : '';
+
+      if (downloadAllBtn) {
+        downloadAllBtn.hidden = searchResults.length === 0;
+        if (downloadAllCount) downloadAllCount.textContent = searchResults.length;
+      }
+
+      searchResults.forEach(function (result) {
+        const tile = document.createElement('div');
+        tile.className = 'tile';
+        tile.dataset.imageId = result.image_id;
+        tile.innerHTML =
+          '<div class="tile-thumb-wrap">' +
+          '<div class="tile-thumb skeleton" id="thumb-wrap-' + result.image_id + '"></div>' +
+          (!isAllPhotosView ?
+            '<div class="match-badge" title="Match found">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>' +
+            '</div>' : '') +
+          '</div>' +
+          '<div class="tile-body">' +
+          '<button type="button" class="btn tile-download-btn" data-download-id="' + result.image_id + '">' +
+          '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>' +
+          '<span>Download</span>' +
+          '</button>' +
+          '</div>';
+        grid.appendChild(tile);
+        loadThumbnail(result);
+      });
+    }
+
+    let isDownloadingAll = false;
+
+    async function downloadAllPhotos() {
+      if (isDownloadingAll || !searchResults || searchResults.length === 0) return;
+      const btn = document.querySelector('#download-all-btn');
+      const originalHtml = btn.innerHTML;
+      isDownloadingAll = true;
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span> Creating ZIP archive…';
+
+      try {
+        const imageIds = searchResults.map(function (item) { return item.image_id; });
+
+        // Build URL with token and parameters for single-request server ZIP download
+        let zipUrl = '/api/public/events/' + encodeURIComponent(slug) + '/download-zip';
+        const params = new URLSearchParams();
+        if (searcherToken) params.set('token', searcherToken);
+        if (currentRunId) {
+          params.set('run_id', currentRunId);
+        } else if (imageIds.length) {
+          params.set('image_ids', imageIds.join(','));
+        }
+        zipUrl += '?' + params.toString();
+
+        const a = document.createElement('a');
+        a.href = zipUrl;
+        a.setAttribute('download', '');
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () { a.remove(); }, 250);
+
+        btn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline;vertical-align:-2px;margin-right:4px;"><path d="M20 6L9 17l-5-5"/></svg> Downloading ZIP…';
+      } catch (err) {
+        console.error('ZIP download failed', err);
+        window.alert('Could not download ZIP archive. Please try again.');
+        btn.innerHTML = originalHtml;
+        btn.disabled = false;
+        isDownloadingAll = false;
+        return;
+      }
+
+      setTimeout(function () {
+        btn.innerHTML = originalHtml;
+        btn.disabled = false;
+        isDownloadingAll = false;
+      }, 4000);
+    }
+
+    async function loadAllEventPhotos() {
+      if (!slug) return;
+      const formSection = document.querySelector('#form-state');
+      const resultsSection = document.querySelector('#results-state');
+      const grid = document.querySelector('#results-grid');
+      const emptyEl = document.querySelector('#results-empty');
+      const heading = document.querySelector('#results-heading');
+      const subheading = document.querySelector('#results-subheading');
+      const downloadAllBtn = document.querySelector('#download-all-btn');
+
+      formSection.hidden = true;
+      resultsSection.hidden = false;
+      resultsSection.classList.remove('fade-in');
+      void resultsSection.offsetWidth;
+      resultsSection.classList.add('fade-in');
+
+      const resultsViewAllBtn = document.querySelector('#results-view-all-btn');
+      const seeMyPhotosBtn = document.querySelector('#see-my-photos-btn');
+      const myPhotosCount = document.querySelector('#my-photos-count');
+      if (resultsViewAllBtn) {
+        resultsViewAllBtn.hidden = true;
+        resultsViewAllBtn.style.display = 'none';
+      }
+      if (seeMyPhotosBtn) {
+        seeMyPhotosBtn.hidden = false;
+        seeMyPhotosBtn.style.display = 'inline-flex';
+        if (myPhotosCount) {
+          myPhotosCount.textContent = myMatchedResults ? myMatchedResults.length : 0;
+        }
+      }
+
+      heading.innerHTML = 'All Event Photos';
+      subheading.textContent = eventName ? ('from ' + eventName) : '';
+      grid.innerHTML = '<div style="grid-column: 1/-1; text-align:center; padding: 48px 16px;"><span class="spinner spinner-lg"></span><p class="text-muted" style="margin-top:14px;">Loading event gallery…</p></div>';
+      emptyEl.hidden = true;
+      if (downloadAllBtn) downloadAllBtn.hidden = true;
+
+      try {
+        let res = await fetch('/api/public/events/' + encodeURIComponent(slug) + '/images', {
+          headers: searcherToken ? { 'X-Searcher-Token': searcherToken } : {}
+        });
+        if (!res.ok) {
+          res = await fetch('/api/public/events/' + encodeURIComponent(slug));
+        }
+        if (res.ok) {
+          const data = await res.json();
+          const imgs = Array.isArray(data) ? data : (data.images || data.results || []);
+          if (imgs.length > 0) {
+            searchResults = imgs.map(function (img) {
+              const imgId = img.id || img.image_id;
+              return {
+                image_id: imgId,
+                thumbnail_url: img.thumbnail_url || ('/api/public/images/' + encodeURIComponent(imgId) + '/thumbnail')
+              };
+            });
+            showResults(searchResults, true);
+            return;
+          }
+        }
+      } catch (err) { }
+
+      grid.innerHTML = '';
+      emptyEl.hidden = false;
+      emptyEl.querySelector('p').textContent = 'Event gallery photos will appear here as soon as they are published.';
+    }
+
+    async function loadThumbnail(result) {
+      const wrap = document.querySelector('#thumb-wrap-' + result.image_id);
+      if (!wrap) return;
+      try {
+        const res = await fetch(result.thumbnail_url, {
+          headers: { 'X-Searcher-Token': searcherToken }
+        });
+        if (!res.ok) throw new Error('thumbnail fetch failed');
+        const blob = await res.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        const img = document.createElement('img');
+        img.className = 'tile-thumb fade-in';
+        img.alt = 'Matched photo';
+        img.src = objectUrl;
+        wrap.replaceWith(img);
+      } catch (err) {
+        wrap.classList.remove('skeleton');
+        wrap.style.display = 'flex';
+        wrap.style.alignItems = 'center';
+        wrap.style.justifyContent = 'center';
+        wrap.style.padding = '8px';
+        wrap.style.textAlign = 'center';
+        wrap.textContent = 'Preview unavailable';
+      }
+    }
+
+    function buildOriginalDownloadUrl(imageId) {
+      return '/api/public/images/' + encodeURIComponent(imageId) + '/original?download=1';
+    }
+
+    async function downloadImage(imageId, btn) {
+      const originalLabel = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span>';
+
+      try {
+        const res = await fetch(buildOriginalDownloadUrl(imageId), {
+          headers: { 'X-Searcher-Token': searcherToken }
+        });
+        if (!res.ok) throw new Error('download failed');
+        const blob = await res.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = objectUrl;
+        a.download = 'photo-' + imageId + '.jpg';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(objectUrl); }, 1000);
+      } catch (err) {
+        window.alert('Could not download this photo. Please try again.');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = originalLabel;
+      }
+    }
+
+    document.querySelector('#results-grid').addEventListener('click', async function (e) {
+      const downloadBtn = e.target.closest('button[data-download-id]');
+      if (downloadBtn) {
+        downloadImage(downloadBtn.dataset.downloadId, downloadBtn);
+        return;
+      }
+      const tile = e.target.closest('.tile');
+      if (tile && tile.dataset.imageId) {
+        openLightbox(tile.dataset.imageId);
+      }
+    });
+
+    // --- Lightbox: almost-full-screen preview on tile click ---------------------
+
+    let lightboxObjectUrl = null;
+
+    async function openLightbox(imageId) {
+      const overlay = document.querySelector('#lightbox-overlay');
+      const imgWrap = document.querySelector('#lightbox-img-wrap');
+      const downloadBtn = document.querySelector('#lightbox-download-btn');
+
+      imgWrap.innerHTML = '<div class="scan-ring" aria-hidden="true"></div>';
+      overlay.hidden = false;
+      document.body.style.overflow = 'hidden';
+      downloadBtn.onclick = function () { downloadImage(imageId, downloadBtn); };
+
+      try {
+        const res = await fetch('/api/public/images/' + encodeURIComponent(imageId) + '/original', {
+          headers: { 'X-Searcher-Token': searcherToken }
+        });
+        if (!res.ok) throw new Error('preview fetch failed');
+        const blob = await res.blob();
+        if (lightboxObjectUrl) URL.revokeObjectURL(lightboxObjectUrl);
+        lightboxObjectUrl = URL.createObjectURL(blob);
+        const img = document.createElement('img');
+        img.alt = 'Full-size preview';
+        img.src = lightboxObjectUrl;
+        imgWrap.innerHTML = '';
+        imgWrap.appendChild(img);
+      } catch (err) {
+        imgWrap.innerHTML = '<p class="text-muted">Preview unavailable.</p>';
+      }
+    }
+
+    function closeLightbox() {
+      document.querySelector('#lightbox-overlay').hidden = true;
+      document.body.style.overflow = '';
+      if (lightboxObjectUrl) {
+        URL.revokeObjectURL(lightboxObjectUrl);
+        lightboxObjectUrl = null;
+      }
+    }
+
+    document.querySelector('#lightbox-close').addEventListener('click', closeLightbox);
+    document.querySelector('#lightbox-overlay').addEventListener('click', function (e) {
+      if (e.target === this) closeLightbox();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !document.querySelector('#lightbox-overlay').hidden) closeLightbox();
+    });
+
+    document.querySelector('#search-again-btn').addEventListener('click', function () {
+      try {
+        sessionStorage.removeItem('searcher_token_' + slug);
+        sessionStorage.removeItem('searcher_run_' + slug);
+      } catch (err) { }
+      searcherToken = null;
+      currentRunId = null;
+      searchResults = [];
+      myMatchedResults = [];
+      document.querySelector('#search-form').reset();
+      setPhotoFile(null);
+      if (fileInput) fileInput.value = '';
+      if (cameraInput) cameraInput.value = '';
+      const mainShell = document.querySelector('#search-main') || document.querySelector('.search-shell');
+      if (mainShell) mainShell.classList.remove('wide');
+      document.querySelector('#download-all-btn').hidden = true;
+      const seeMyPhotosBtn = document.querySelector('#see-my-photos-btn');
+      if (seeMyPhotosBtn) {
+        seeMyPhotosBtn.hidden = true;
+        seeMyPhotosBtn.style.display = 'none';
+      }
+      const resultsViewAllBtn = document.querySelector('#results-view-all-btn');
+      if (resultsViewAllBtn) {
+        resultsViewAllBtn.hidden = false;
+        resultsViewAllBtn.style.display = '';
+      }
+      document.querySelector('#results-state').hidden = true;
+      const formSection = document.querySelector('#form-state');
+      formSection.hidden = false;
+      formSection.classList.remove('fade-in');
+      void formSection.offsetWidth;
+      formSection.classList.add('fade-in');
+    });
+
+    const downloadAllBtnEl = document.querySelector('#download-all-btn');
+    if (downloadAllBtnEl) downloadAllBtnEl.addEventListener('click', downloadAllPhotos);
+
+    const heroViewAllBtn = document.querySelector('#hero-view-all-btn');
+    if (heroViewAllBtn) heroViewAllBtn.addEventListener('click', loadAllEventPhotos);
+
+    const resultsViewAllBtn = document.querySelector('#results-view-all-btn');
+    if (resultsViewAllBtn) resultsViewAllBtn.addEventListener('click', loadAllEventPhotos);
+
+    const seeMyPhotosBtnEl = document.querySelector('#see-my-photos-btn');
+    if (seeMyPhotosBtnEl) {
+      seeMyPhotosBtnEl.addEventListener('click', function () {
+        if (myMatchedResults && myMatchedResults.length > 0) {
+          showResults(myMatchedResults, false);
+        } else if (searcherToken) {
+          showResults([], false);
+        } else {
+          // If no search has been performed yet, navigate back to form so user can upload/take selfie
+          const formSection = document.querySelector('#form-state');
+          const resultsSection = document.querySelector('#results-state');
+          const mainShell = document.querySelector('#search-main') || document.querySelector('.search-shell');
+          if (mainShell) mainShell.classList.remove('wide');
+          resultsSection.hidden = true;
+          formSection.hidden = false;
+          formSection.classList.remove('fade-in');
+          void formSection.offsetWidth;
+          formSection.classList.add('fade-in');
+        }
+      });
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+      loadEventHeader();
+      tryRestoreSession();
+    });
+
+    /* =========================================================================
+       "Smile Please!" Camera Shutter Loading Screen & Flash Animation
+       ========================================================================= */
+    (function () {
+      const loader = document.getElementById('camera-loader');
+      const flash = document.getElementById('strobe-flash');
+      const cameraBody = document.getElementById('camera-body');
+      const shutterBtn = document.getElementById('camera-shutter-btn');
+      const cameraFlash = document.getElementById('camera-flash-unit');
+      const irisCore = document.getElementById('lens-aperture-core');
+      const searchMain = document.getElementById('search-main');
+      if (!loader || !flash) return;
+
+      // Synthesize realistic dual-click camera shutter sound + cinematic whoosh using pure Web Audio API
+      function playShutterSound() {
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          const ctx = new AudioCtx();
+          if (ctx.state === 'suspended') {
+            ctx.resume();
+          }
+
+          const now = ctx.currentTime;
+          // Click 1: Mirror rise & primary curtain release
+          const osc1 = ctx.createOscillator();
+          const gain1 = ctx.createGain();
+          osc1.type = 'triangle';
+          osc1.frequency.setValueAtTime(1400, now);
+          osc1.frequency.exponentialRampToValueAtTime(320, now + 0.025);
+          gain1.gain.setValueAtTime(0.35, now);
+          gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.025);
+          osc1.connect(gain1);
+          gain1.connect(ctx.destination);
+          osc1.start(now);
+          osc1.stop(now + 0.03);
+
+          // Click 2: Second curtain mechanical snap (after 45ms)
+          const snapTime = now + 0.045;
+          const osc2 = ctx.createOscillator();
+          const gain2 = ctx.createGain();
+          osc2.type = 'sine';
+          osc2.frequency.setValueAtTime(950, snapTime);
+          osc2.frequency.exponentialRampToValueAtTime(160, snapTime + 0.04);
+          gain2.gain.setValueAtTime(0.4, snapTime);
+          gain2.gain.exponentialRampToValueAtTime(0.001, snapTime + 0.04);
+          osc2.connect(gain2);
+          gain2.connect(ctx.destination);
+          osc2.start(snapTime);
+          osc2.stop(snapTime + 0.05);
+
+          // Whoosh Audio Effect: Filtered air rush as components burst out from camera lens
+          const whooshTime = snapTime + 0.01;
+          const bufferSize = Math.floor(ctx.sampleRate * 0.45);
+          const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+          const output = noiseBuffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            output[i] = Math.random() * 2 - 1;
+          }
+          const whiteNoise = ctx.createBufferSource();
+          whiteNoise.buffer = noiseBuffer;
+
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.Q.setValueAtTime(2.2, whooshTime);
+          filter.frequency.setValueAtTime(1500, whooshTime);
+          filter.frequency.exponentialRampToValueAtTime(180, whooshTime + 0.42);
+
+          const whooshGain = ctx.createGain();
+          whooshGain.gain.setValueAtTime(0.01, whooshTime);
+          whooshGain.gain.linearRampToValueAtTime(0.32, whooshTime + 0.07);
+          whooshGain.gain.exponentialRampToValueAtTime(0.001, whooshTime + 0.44);
+
+          whiteNoise.connect(filter);
+          filter.connect(whooshGain);
+          whooshGain.connect(ctx.destination);
+          whiteNoise.start(whooshTime);
+          whiteNoise.stop(whooshTime + 0.45);
+
+          // Deep sub-bass glide accompanying the emergence
+          const subOsc = ctx.createOscillator();
+          const subGain = ctx.createGain();
+          subOsc.type = 'sine';
+          subOsc.frequency.setValueAtTime(120, whooshTime);
+          subOsc.frequency.exponentialRampToValueAtTime(32, whooshTime + 0.35);
+          subGain.gain.setValueAtTime(0.25, whooshTime);
+          subGain.gain.exponentialRampToValueAtTime(0.001, whooshTime + 0.35);
+          subOsc.connect(subGain);
+          subGain.connect(ctx.destination);
+          subOsc.start(whooshTime);
+          subOsc.stop(whooshTime + 0.38);
+        } catch (e) {
+          // Silently handle if browser blocks autoplay audio before user interaction
+        }
+      }
+
+      function triggerCameraShutter() {
+        if (loader.dataset.fired) return;
+        loader.dataset.fired = 'true';
+
+        // 1. Shutter button depresses
+        if (shutterBtn) shutterBtn.classList.add('pressed');
+
+        // 2. Camera body subtle mechanical recoil
+        if (cameraBody) cameraBody.classList.add('recoil');
+
+        // 3. Camera built-in xenon flash burst
+        if (cameraFlash) cameraFlash.classList.add('flash-burst');
+
+        // 4. Lens optical aperture core snaps
+        if (irisCore) irisCore.classList.add('snap-shut');
+
+        // 5. Play dual-click shutter audio + airy whoosh
+        playShutterSound();
+
+        // 6. Strobe screen flash curtain pulse
+        flash.classList.add('trigger-flash');
+
+        // 7. At peak of flash (40ms): zoom into lens and whoosh page components out from center!
+        setTimeout(() => {
+          loader.classList.add('zoom-through');
+          if (searchMain) searchMain.classList.add('page-whoosh-out');
+        }, 40);
+
+        // 8. Flash curtain clears to reveal the expanding components whooshing into place
+        setTimeout(() => {
+          flash.classList.remove('trigger-flash');
+          if (cameraFlash) cameraFlash.classList.remove('flash-burst');
+        }, 110);
+
+        // 9. Cleanup after whoosh animation settles (920ms)
+        setTimeout(() => {
+          loader.style.display = 'none';
+          flash.style.display = 'none';
+          if (searchMain) searchMain.classList.remove('page-whoosh-out');
+        }, 920);
+      }
+
+      // Allow user to tap/click anywhere to snap shutter immediately
+      loader.addEventListener('click', triggerCameraShutter);
+
+      // Trigger after 1.8s so user can enjoy "Smile Please..." camera animation
+      if (document.readyState === 'complete') {
+        setTimeout(triggerCameraShutter, 1800);
+      } else {
+        window.addEventListener('load', () => {
+          setTimeout(triggerCameraShutter, 1800);
+        });
+      }
+
+      // Safe fallback
+      setTimeout(triggerCameraShutter, 2400);
+    })();
+  </script>
+</body>
+
+</html>

@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Processing Status — Shah Abhay Photography</title>
+<link rel="stylesheet" href="/theme.css">
+<script src="/navbar.js" defer></script>
+</head>
+<body>
+<nav class="navbar">
+  <a class="brand" href="/events.html">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg>
+    Shah Abhay Photography
+  </a>
+  <button type="button" class="nav-toggle" id="nav-toggle" aria-label="Toggle navigation" aria-expanded="false">
+    <span class="bar"></span>
+    <span class="bar"></span>
+    <span class="bar"></span>
+  </button>
+  <div class="nav-links" id="nav-links">
+    <a href="/">About</a>
+    <a href="/events.html">Events</a>
+    <a href="/event_status.html">Event Status</a>
+    <a href="/reports.html">Reports</a>
+    <a href="/searchers.html">Searchers</a>
+    <a href="/jobs.html" class="active">Processing Status</a>
+    <a href="#" class="nav-mobile-logout">Logout</a>
+  </div>
+  <a href="#" id="logout-link" class="logout-link">Logout</a>
+</nav>
+
+<main class="container">
+  <div class="page-header">
+    <div>
+      <h1>Processing Status</h1>
+      <p class="text-muted" style="margin-top:-8px; margin-bottom: 0;">Real-time progress for face detection and photo indexing across events.</p>
+    </div>
+    <button type="button" class="btn btn-secondary btn-sm" id="refresh-table-btn" title="Refresh processing jobs table">
+      <svg class="refresh-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline;vertical-align:-2px;margin-right:4px;"><path d="M21 2v6h-6"></path><path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path><path d="M3 22v-6h6"></path><path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path></svg>
+      <span>Refresh</span>
+    </button>
+  </div>
+
+  <div class="filters">
+    <div>
+      <label for="status-filter">Status</label>
+      <select id="status-filter">
+        <option value="">All statuses</option>
+        <option value="queued">Queued</option>
+        <option value="running">Running</option>
+        <option value="completed">Completed</option>
+        <option value="failed">Failed</option>
+      </select>
+    </div>
+    <div>
+      <label for="event-filter">Event</label>
+      <select id="event-filter">
+        <option value="">All events</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Task ID</th>
+          <th>Type</th>
+          <th>Event</th>
+          <th>Image</th>
+          <th>Status</th>
+          <th>Created At</th>
+          <th>Started At</th>
+          <th>Finished At</th>
+          <th>Error</th>
+        </tr>
+      </thead>
+      <tbody id="jobs-tbody"></tbody>
+    </table>
+  </div>
+  <div class="form-error" id="list-error" role="alert"></div>
+</main>
+
+<script>
+let eventsById = {};
+
+function formatDateTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso);
+  return d.toLocaleString();
+}
+
+function humanize(s) {
+  if (!s) return '';
+  return String(s).replace(/_/g, ' ');
+}
+
+function escapeHtml(str) {
+  return String(str == null ? '' : str).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+function statusBadgeClass(status) {
+  if (status === 'completed') return 'badge-green';
+  if (status === 'failed') return 'badge-red';
+  if (status === 'queued' || status === 'running') return 'badge-blue';
+  return 'badge-gray';
+}
+
+function skeletonRow(cols) {
+  let cells = '';
+  for (let i = 0; i < cols; i++) {
+    cells += '<td><span class="skeleton skeleton-text"></span></td>';
+  }
+  return '<tr>' + cells + '</tr>';
+}
+
+function showSkeleton() {
+  document.querySelector('#jobs-tbody').innerHTML =
+    skeletonRow(9) + skeletonRow(9) + skeletonRow(9) + skeletonRow(9);
+}
+
+async function loadEventsLookup() {
+  try {
+    const res = await fetch('/api/events');
+    if (!res.ok) return;
+    const list = await res.json();
+    eventsById = {};
+    const select = document.querySelector('#event-filter');
+    select.innerHTML = '<option value="">All events</option>';
+    list.forEach(function (ev) {
+      eventsById[ev.id] = ev;
+      const opt = document.createElement('option');
+      opt.value = ev.id;
+      opt.textContent = ev.name;
+      select.appendChild(opt);
+    });
+  } catch (err) {
+    // Event names are a nice-to-have here; leave ids as the fallback display.
+  }
+}
+
+function eventLabel(eventId) {
+  if (eventId == null) return '—';
+  const ev = eventsById[eventId];
+  return ev ? ev.name : ('Event #' + eventId);
+}
+
+async function loadJobs() {
+  showSkeleton();
+  document.querySelector('#list-error').textContent = '';
+
+  const status = document.querySelector('#status-filter').value;
+  const eventId = document.querySelector('#event-filter').value;
+  const qs = new URLSearchParams();
+  if (status) qs.set('status', status);
+  if (eventId) qs.set('event_id', eventId);
+  const url = '/api/jobs' + (qs.toString() ? '?' + qs.toString() : '');
+
+  try {
+    const res = await fetch(url);
+    if (res.status === 401) {
+      window.location.href = '/login.html';
+      return;
+    }
+    if (!res.ok) {
+      document.querySelector('#list-error').textContent = 'Failed to load processing tasks.';
+      document.querySelector('#jobs-tbody').innerHTML = '';
+      return;
+    }
+    const jobs = await res.json();
+    renderTable(jobs);
+  } catch (err) {
+    document.querySelector('#list-error').textContent = 'Could not reach the server.';
+    document.querySelector('#jobs-tbody').innerHTML = '';
+  }
+}
+
+function renderTable(jobs) {
+  const tbody = document.querySelector('#jobs-tbody');
+  if (!jobs.length) {
+    tbody.innerHTML = '<tr><td colspan="9"><div class="empty-state">No processing tasks found.</div></td></tr>';
+    return;
+  }
+  tbody.innerHTML = jobs.map(rowHtml).join('');
+  tbody.classList.add('fade-in');
+}
+
+function rowHtml(job) {
+  return (
+    '<tr>' +
+      '<td>' + escapeHtml(job.id) + '</td>' +
+      '<td>' + escapeHtml(humanize(job.job_type)) + '</td>' +
+      '<td>' + escapeHtml(eventLabel(job.event_id)) + '</td>' +
+      '<td>' + (job.image_id != null ? escapeHtml(job.image_id) : '—') + '</td>' +
+      '<td><span class="badge ' + statusBadgeClass(job.status) + '">' + escapeHtml(job.status) + '</span></td>' +
+      '<td>' + formatDateTime(job.created_at) + '</td>' +
+      '<td>' + formatDateTime(job.started_at) + '</td>' +
+      '<td>' + formatDateTime(job.finished_at) + '</td>' +
+      '<td class="wrap">' + (job.error_message ? escapeHtml(job.error_message) : '—') + '</td>' +
+    '</tr>'
+  );
+}
+
+document.querySelector('#status-filter').addEventListener('change', loadJobs);
+document.querySelector('#event-filter').addEventListener('change', loadJobs);
+
+document.querySelector('#logout-link').addEventListener('click', async function (e) {
+  e.preventDefault();
+  try { await fetch('/api/auth/logout'); } catch (err) {}
+  window.location.href = '/login.html';
+});
+
+const refreshBtn = document.querySelector('#refresh-table-btn');
+if (refreshBtn) {
+  refreshBtn.addEventListener('click', async function () {
+    const icon = refreshBtn.querySelector('.refresh-icon');
+    if (icon) icon.classList.add('spinning');
+    refreshBtn.disabled = true;
+    try {
+      await loadJobs();
+    } finally {
+      setTimeout(function () {
+        if (icon) icon.classList.remove('spinning');
+        refreshBtn.disabled = false;
+      }, 400);
+    }
+  });
+}
+
+document.addEventListener('DOMContentLoaded', async function () {
+  await loadEventsLookup();
+  await loadJobs();
+});
+</script>
+</body>
+</html>

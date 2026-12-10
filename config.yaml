@@ -1,0 +1,32 @@
+server:
+  host: 127.0.0.1
+  port: 8420
+
+storage:
+  backend: local # local | google_drive (google_drive not implemented yet)
+  local:
+    root: data/events
+  google_drive:
+    client_secret: config/google_oauth_client_secret.json
+    token: config/token.json
+
+paths:
+  db_path: data/app.db
+  vector_store_dir: vector_store
+  model_cache_dir: model
+  thumbnail_dir: local_cache/thumbnails
+  session_secret_file: .session_secret
+
+face_matching:
+  default_threshold: 0.50
+  detection_size: 640
+
+jobs:
+  reconcile_interval_minutes: 15
+  worker_concurrency: 3  # number of parallel image processing worker threads (2 or 3 supported on 8GB RAM)
+  model_pool_size: 3     # number of hosted InsightFace model instances for parallel inference
+  batch_size: 8          # number of jobs claimed and processed in a batch per worker
+
+logging:
+  level: INFO
+  log_dir: logs

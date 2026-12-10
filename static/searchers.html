@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Searchers — Shah Abhay Photography</title>
+<link rel="stylesheet" href="/theme.css">
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="/navbar.js" defer></script>
+</head>
+<body>
+<nav class="navbar">
+  <a class="brand" href="/events.html">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg>
+    Shah Abhay Photography
+  </a>
+  <button type="button" class="nav-toggle" id="nav-toggle" aria-label="Toggle navigation" aria-expanded="false">
+    <span class="bar"></span>
+    <span class="bar"></span>
+    <span class="bar"></span>
+  </button>
+  <div class="nav-links" id="nav-links">
+    <a href="/">About</a>
+    <a href="/events.html">Events</a>
+    <a href="/event_status.html">Event Status</a>
+    <a href="/reports.html">Reports</a>
+    <a href="/searchers.html" class="active">Searchers</a>
+    <a href="/jobs.html">Processing Status</a>
+    <a href="#" class="nav-mobile-logout">Logout</a>
+  </div>
+  <a href="#" id="logout-link" class="logout-link">Logout</a>
+</nav>
+
+<main class="container">
+  <div class="page-header">
+    <h1>Searchers</h1>
+  </div>
+  <p class="text-muted" style="margin-top:-12px;">Everyone who has submitted a selfie to search one of your events, across all events.</p>
+
+  <div class="filters" style="display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
+    <div>
+      <label for="event-filter">Event</label>
+      <select id="event-filter">
+        <option value="">All events</option>
+      </select>
+    </div>
+    <div style="display: flex; gap: 8px; align-items: center;">
+      <button type="button" class="btn btn-secondary btn-sm" id="refresh-table-btn" title="Refresh searchers table">
+        <svg class="refresh-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline;vertical-align:-2px;margin-right:4px;"><path d="M21 2v6h-6"></path><path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path><path d="M3 22v-6h6"></path><path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path></svg>
+        <span>Refresh</span>
+      </button>
+      <button type="button" class="btn btn-secondary btn-sm" id="delete-duplicates-btn" style="color: var(--amber, #f5a623); border-color: rgba(245, 166, 35, 0.4);" title="Delete older duplicate searcher submissions with matching name and phone number">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline;vertical-align:-2px;margin-right:4px;"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+        Delete Duplicates (<span id="dup-count">0</span>)
+      </button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Phone</th>
+          <th>Event</th>
+          <th>Submitted At</th>
+          <th>Matches Found</th>
+          <th>Total Previews</th>
+          <th>Unique Previews</th>
+          <th>Downloads</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="searchers-tbody"></tbody>
+    </table>
+  </div>
+
+  <div class="form-error" id="list-error" role="alert"></div>
+</main>
+
+<script>
+let allSearchers = [];
+
+function escapeHtml(str) {
+  return String(str == null ? '' : str).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+function formatDateTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso);
+  return d.toLocaleString();
+}
+
+function skeletonRow(cols) {
+  let cells = '';
+  for (let i = 0; i < cols; i++) {
+    cells += '<td><span class="skeleton skeleton-text"></span></td>';
+  }
+  return '<tr>' + cells + '</tr>';
+}
+
+function showSkeletons() {
+  document.querySelector('#searchers-tbody').innerHTML = skeletonRow(9) + skeletonRow(9) + skeletonRow(9);
+}
+
+function buildEventFilter(searchers) {
+  const select = document.querySelector('#event-filter');
+  const seen = {};
+  searchers.forEach(function (s) {
+    if (seen[s.event_id]) return;
+    seen[s.event_id] = true;
+    const opt = document.createElement('option');
+    opt.value = s.event_id;
+    opt.textContent = s.event_name;
+    select.appendChild(opt);
+  });
+}
+
+function renderSearchers(searchers) {
+  const tbody = document.querySelector('#searchers-tbody');
+  const filterId = document.querySelector('#event-filter').value;
+  const filtered = filterId ? searchers.filter(function (s) { return String(s.event_id) === filterId; }) : searchers;
+
+  // Detect duplicates: same event_id, name, and phone
+  const freqMap = {};
+  filtered.forEach(function (s) {
+    const key = String(s.event_id) + '::' + String(s.name || '').trim().toLowerCase() + '::' + String(s.phone || '').trim();
+    freqMap[key] = (freqMap[key] || 0) + 1;
+  });
+
+  let totalDups = 0;
+  Object.values(freqMap).forEach(function (cnt) {
+    if (cnt > 1) totalDups += (cnt - 1);
+  });
+  const dupCountEl = document.querySelector('#dup-count');
+  if (dupCountEl) dupCountEl.textContent = totalDups;
+
+  const dupBtn = document.querySelector('#delete-duplicates-btn');
+  if (dupBtn) {
+    dupBtn.disabled = totalDups === 0;
+    dupBtn.style.opacity = totalDups === 0 ? '0.6' : '1';
+  }
+
+  if (!filtered.length) {
+    tbody.innerHTML = '<tr><td colspan="9"><div class="empty-state">No searchers yet.</div></td></tr>';
+    return;
+  }
+  tbody.innerHTML = filtered.map(function (s) {
+    const key = String(s.event_id) + '::' + String(s.name || '').trim().toLowerCase() + '::' + String(s.phone || '').trim();
+    const isDup = freqMap[key] > 1;
+
+    return (
+      '<tr>' +
+        '<td>' +
+          escapeHtml(s.name) +
+          (isDup ? ' <span class="badge badge-amber" style="font-size:0.72rem;margin-left:6px;" title="Duplicate name & phone entry in this event">Duplicate</span>' : '') +
+        '</td>' +
+        '<td>' + escapeHtml(s.phone) + '</td>' +
+        '<td class="wrap">' + escapeHtml(s.event_name) + '</td>' +
+        '<td>' + formatDateTime(s.submitted_at) + '</td>' +
+        '<td>' + (s.matches_found > 0
+            ? '<span class="badge badge-green">' + s.matches_found + '</span>'
+            : '<span class="badge badge-gray">0</span>') + '</td>' +
+        '<td>' + (s.previews_count != null ? s.previews_count : 0) + '</td>' +
+        '<td>' + (s.unique_previews_count != null ? s.unique_previews_count : 0) + '</td>' +
+        '<td>' + (s.downloads_count != null ? s.downloads_count : 0) + '</td>' +
+        '<td>' +
+          '<button type="button" class="btn btn-delete-searcher" data-id="' + s.id + '" data-name="' + escapeHtml(s.name) + '" title="Delete searcher data">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>' +
+            '<span>Delete</span>' +
+          '</button>' +
+        '</td>' +
+      '</tr>'
+    );
+  }).join('');
+  tbody.classList.add('fade-in');
+}
+
+document.querySelector('#searchers-tbody').addEventListener('click', async function (e) {
+  const btn = e.target.closest('.btn-delete-searcher');
+  if (!btn) return;
+  const id = btn.dataset.id;
+  const name = btn.dataset.name || 'this searcher';
+
+  const confirmed = typeof Swal !== 'undefined' ? await new Promise(function (resolve) {
+    Swal.fire({
+      title: 'Delete searcher "' + name + '"?',
+      text: 'This permanently removes this searcher and their search/preview/download history. This cannot be undone.',
+      icon: 'warning',
+      showCancelButton: true,
+      reverseButtons: true,
+      confirmButtonText: 'Yes, delete',
+      cancelButtonText: 'Cancel',
+      buttonsStyling: false,
+      customClass: {
+        popup: 'swal-dark',
+        confirmButton: 'btn btn-danger',
+        cancelButton: 'btn btn-secondary'
+      }
+    }).then(function (result) { resolve(result.isConfirmed); });
+  }) : window.confirm('Are you sure you want to delete data for searcher "' + name + '"?');
+
+  if (!confirmed) return;
+
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>';
+
+  try {
+    const res = await fetch('/api/searchers/' + encodeURIComponent(id), { method: 'DELETE' });
+    if (res.status === 401) {
+      window.location.href = '/login.html';
+      return;
+    }
+    if (!res.ok) {
+      alert('Failed to delete searcher.');
+      btn.disabled = false;
+      btn.innerHTML = '<span>Delete</span>';
+      return;
+    }
+    allSearchers = allSearchers.filter(function (s) { return String(s.id) !== String(id); });
+    renderSearchers(allSearchers);
+  } catch (err) {
+    alert('Error connecting to server.');
+    btn.disabled = false;
+    btn.innerHTML = '<span>Delete</span>';
+  }
+});
+
+document.querySelector('#delete-duplicates-btn').addEventListener('click', async function () {
+  const filterId = document.querySelector('#event-filter').value;
+  const url = '/api/searchers/delete-duplicates' + (filterId ? ('?event_id=' + encodeURIComponent(filterId)) : '');
+
+  const confirmed = typeof Swal !== 'undefined' ? await new Promise(function (resolve) {
+    Swal.fire({
+      title: 'Delete Duplicate Searchers?',
+      text: 'This will keep the newest search submission for each person and delete all older duplicate entries with matching name and phone number. This cannot be undone.',
+      icon: 'warning',
+      showCancelButton: true,
+      reverseButtons: true,
+      confirmButtonText: 'Yes, delete duplicates',
+      cancelButtonText: 'Cancel',
+      buttonsStyling: false,
+      customClass: {
+        popup: 'swal-dark',
+        confirmButton: 'btn btn-danger',
+        cancelButton: 'btn btn-secondary'
+      }
+    }).then(function (result) { resolve(result.isConfirmed); });
+  }) : window.confirm('Delete duplicate searcher entries?');
+
+  if (!confirmed) return;
+
+  const btn = document.querySelector('#delete-duplicates-btn');
+  btn.disabled = true;
+
+  try {
+    const res = await fetch(url, { method: 'POST' });
+    if (res.status === 401) {
+      window.location.href = '/login.html';
+      return;
+    }
+    const data = await res.json();
+    if (typeof Swal !== 'undefined') {
+      Swal.fire({
+        toast: true,
+        position: 'top-end',
+        icon: 'success',
+        title: 'Deleted ' + (data.deleted_count || 0) + ' duplicate searcher record(s)',
+        showConfirmButton: false,
+        timer: 2500,
+        customClass: { popup: 'swal-dark' }
+      });
+    }
+    await loadSearchers();
+  } catch (err) {
+    alert('Could not delete duplicates.');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function loadSearchers() {
+  showSkeletons();
+  document.querySelector('#list-error').textContent = '';
+  try {
+    const res = await fetch('/api/searchers');
+    if (res.status === 401) {
+      window.location.href = '/login.html';
+      return;
+    }
+    if (!res.ok) {
+      document.querySelector('#list-error').textContent = 'Failed to load searchers.';
+      return;
+    }
+    allSearchers = await res.json();
+    buildEventFilter(allSearchers);
+    renderSearchers(allSearchers);
+  } catch (err) {
+    document.querySelector('#list-error').textContent = 'Could not reach the server.';
+  }
+}
+
+document.querySelector('#event-filter').addEventListener('change', function () {
+  renderSearchers(allSearchers);
+});
+
+const refreshBtn = document.querySelector('#refresh-table-btn');
+if (refreshBtn) {
+  refreshBtn.addEventListener('click', async function () {
+    const icon = refreshBtn.querySelector('.refresh-icon');
+    if (icon) icon.classList.add('spinning');
+    refreshBtn.disabled = true;
+    try {
+      await loadSearchers();
+    } finally {
+      setTimeout(function () {
+        if (icon) icon.classList.remove('spinning');
+        refreshBtn.disabled = false;
+      }, 400);
+    }
+  });
+}
+
+document.addEventListener('DOMContentLoaded', loadSearchers);
+</script>
+</body>
+</html>

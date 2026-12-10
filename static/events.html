@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manage Events — Shah Abhay Photography</title>
+<link rel="stylesheet" href="/theme.css">
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="/navbar.js" defer></script>
+</head>
+<body>
+<nav class="navbar">
+  <a class="brand" href="/events.html">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg>
+    Shah Abhay Photography
+  </a>
+  <button type="button" class="nav-toggle" id="nav-toggle" aria-label="Toggle navigation" aria-expanded="false">
+    <span class="bar"></span>
+    <span class="bar"></span>
+    <span class="bar"></span>
+  </button>
+  <div class="nav-links" id="nav-links">
+    <a href="/">About</a>
+    <a href="/events.html" class="active">Events</a>
+    <a href="/event_status.html">Event Status</a>
+    <a href="/reports.html">Reports</a>
+    <a href="/searchers.html">Searchers</a>
+    <a href="/jobs.html">Processing Status</a>
+    <a href="#" class="nav-mobile-logout">Logout</a>
+  </div>
+  <a href="#" id="logout-link" class="logout-link">Logout</a>
+</nav>
+
+<main class="container">
+  <div class="page-header">
+    <h1>Manage Events</h1>
+  </div>
+
+  <div class="card" style="margin-bottom: 24px;">
+    <h2>Create Event</h2>
+    <form id="create-form" novalidate>
+      <div class="form-row form-row-desktop-inline">
+        <div class="field">
+          <label for="new-name">Name</label>
+          <input type="text" id="new-name" name="name" required>
+        </div>
+        <div class="field">
+          <label for="new-date">Date</label>
+          <input type="date" id="new-date" name="event_date" required>
+        </div>
+        <div class="field actions-row">
+          <button type="submit" class="btn" id="create-btn">Create Event</button>
+          <button type="button" class="btn btn-blue" id="scan-folders-btn" title="Loading…">Scan for New Event Folders</button>
+        </div>
+      </div>
+      <div class="form-error" id="create-error" role="alert"></div>
+      <div class="text-muted" id="scan-folders-result"></div>
+    </form>
+  </div>
+
+  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+    <h2 style="margin: 0; font-size: 1.15rem;">All Events</h2>
+    <button type="button" class="btn btn-secondary btn-sm" id="refresh-table-btn" title="Refresh events table">
+      <svg class="refresh-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline;vertical-align:-2px;margin-right:4px;"><path d="M21 2v6h-6"></path><path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path><path d="M3 22v-6h6"></path><path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path></svg>
+      <span>Refresh</span>
+    </button>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Date</th>
+          <th>Images Data</th>
+          <th>Total Downloads</th>
+          <th>Unique Downloaders</th>
+          <th>Created At</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="events-tbody"></tbody>
+    </table>
+  </div>
+  <div class="form-error" id="list-error" role="alert"></div>
+</main>
+
+<script>
+let events = [];
+
+function escapeHtml(str) {
+  return String(str == null ? '' : str).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+function formatDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso).slice(0, 10);
+  return d.toLocaleDateString();
+}
+
+function formatDateTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso);
+  return d.toLocaleString();
+}
+
+function skeletonRow() {
+  let cells = '';
+  for (let i = 0; i < 7; i++) {
+    cells += '<td><span class="skeleton skeleton-text"></span></td>';
+  }
+  return '<tr>' + cells + '</tr>';
+}
+
+function showSkeleton() {
+  document.querySelector('#events-tbody').innerHTML =
+    skeletonRow() + skeletonRow() + skeletonRow();
+}
+
+async function loadEvents() {
+  showSkeleton();
+  document.querySelector('#list-error').textContent = '';
+  try {
+    const res = await fetch('/api/events');
+    if (res.status === 401) {
+      window.location.href = '/login.html';
+      return;
+    }
+    if (!res.ok) {
+      document.querySelector('#list-error').textContent = 'Failed to load events.';
+      document.querySelector('#events-tbody').innerHTML = '';
+      return;
+    }
+    events = await res.json();
+    renderTable();
+  } catch (err) {
+    document.querySelector('#list-error').textContent = 'Could not reach the server.';
+    document.querySelector('#events-tbody').innerHTML = '';
+  }
+}
+
+function renderTable() {
+  const tbody = document.querySelector('#events-tbody');
+  if (!events.length) {
+    tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state">No events yet. Create one above.</div></td></tr>';
+    return;
+  }
+  tbody.innerHTML = events.map(rowHtml).join('');
+  tbody.classList.add('fade-in');
+}
+
+function rowHtml(ev) {
+  const dateVal = escapeHtml(String(ev.event_date || '').slice(0, 10));
+  return (
+    '<tr data-id="' + ev.id + '">' +
+      '<td><a href="/event.html?id=' + ev.id + '">' + escapeHtml(ev.name) + '</a>' +
+        (ev.folder_missing
+          ? '<div><span class="badge badge-red" title="This event\'s folder no longer exists on disk — it was likely moved or deleted outside the app.">Folder Missing</span></div>'
+          : '') +
+      '</td>' +
+      '<td>' + formatDate(ev.event_date) + '</td>' +
+      '<td>' + (ev.image_count != null ? ev.image_count : 0) + '</td>' +
+      '<td>' + (ev.downloads_count != null ? ev.downloads_count : 0) + '</td>' +
+      '<td>' + (ev.unique_downloaders_count != null ? ev.unique_downloaders_count : 0) + '</td>' +
+      '<td>' + formatDateTime(ev.created_at) + '</td>' +
+      '<td>' +
+        '<div class="actions-row">' +
+          '<a href="/events/' + encodeURIComponent(ev.share_slug) + '" class="btn btn-sm" target="_blank">Search Page</a>' +
+          '<button type="button" class="btn btn-blue btn-sm" data-action="edit" data-id="' + ev.id + '">Edit</button>' +
+          '<button type="button" class="btn btn-danger btn-sm" data-action="delete" data-id="' + ev.id + '">Delete</button>' +
+        '</div>' +
+      '</td>' +
+    '</tr>' +
+    '<tr class="edit-row" id="edit-row-' + ev.id + '" hidden>' +
+      '<td colspan="7">' +
+        '<div class="form-row form-row-desktop-inline">' +
+          '<div class="field">' +
+            '<label for="edit-name-' + ev.id + '">Name</label>' +
+            '<input type="text" id="edit-name-' + ev.id + '" value="' + escapeHtml(ev.name) + '">' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="edit-date-' + ev.id + '">Date</label>' +
+            '<input type="date" id="edit-date-' + ev.id + '" value="' + dateVal + '">' +
+          '</div>' +
+          '<div class="field actions-row">' +
+            '<button type="button" class="btn btn-sm" data-action="save-edit" data-id="' + ev.id + '">Save</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-action="cancel-edit" data-id="' + ev.id + '">Cancel</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="form-error" id="edit-error-' + ev.id + '" role="alert"></div>' +
+      '</td>' +
+    '</tr>'
+  );
+}
+
+function findEvent(id) {
+  return events.find(function (x) { return String(x.id) === String(id); });
+}
+
+async function saveEdit(id, btn) {
+  const ev = findEvent(id);
+  if (!ev) return;
+  const nameInput = document.querySelector('#edit-name-' + id);
+  const dateInput = document.querySelector('#edit-date-' + id);
+  const errorEl = document.querySelector('#edit-error-' + id);
+  errorEl.textContent = '';
+
+  const payload = {};
+  const newName = nameInput.value.trim();
+  const newDate = dateInput.value;
+
+  if (newName && newName !== ev.name) payload.name = newName;
+  if (newDate && newDate !== String(ev.event_date || '').slice(0, 10)) payload.event_date = newDate;
+
+  if (Object.keys(payload).length === 0) {
+    document.querySelector('#edit-row-' + id).hidden = true;
+    return;
+  }
+
+  const originalLabel = btn.textContent;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>';
+
+  try {
+    const res = await fetch('/api/events/' + id, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (res.status === 401) {
+      window.location.href = '/login.html';
+      return;
+    }
+    if (!res.ok) {
+      errorEl.textContent = 'Could not save changes.';
+      btn.disabled = false;
+      btn.textContent = originalLabel;
+      return;
+    }
+    await loadEvents();
+  } catch (err) {
+    errorEl.textContent = 'Could not reach the server.';
+    btn.disabled = false;
+    btn.textContent = originalLabel;
+  }
+}
+
+function handleDelete(ev) {
+  Swal.fire({
+    title: 'Delete "' + ev.name + '"?',
+    text: 'This permanently deletes the event and all of its photos. This cannot be undone.',
+    icon: 'warning',
+    showCancelButton: true,
+    reverseButtons: true,
+    confirmButtonText: 'Yes, delete it',
+    cancelButtonText: 'Cancel',
+    buttonsStyling: false,
+    customClass: {
+      popup: 'swal-dark',
+      confirmButton: 'btn btn-danger',
+      cancelButton: 'btn btn-secondary'
+    }
+  }).then(function (result) {
+    if (result.isConfirmed) {
+      deleteEvent(ev.id);
+    }
+  });
+}
+
+async function deleteEvent(id) {
+  try {
+    const res = await fetch('/api/events/' + id, { method: 'DELETE' });
+    if (res.status === 401) {
+      window.location.href = '/login.html';
+      return;
+    }
+    if (!res.ok) {
+      window.alert('Failed to delete the event.');
+      return;
+    }
+    await loadEvents();
+  } catch (err) {
+    window.alert('Could not reach the server.');
+  }
+}
+
+document.querySelector('#events-tbody').addEventListener('click', function (e) {
+  const btn = e.target.closest('button[data-action]');
+  if (!btn) return;
+  const action = btn.dataset.action;
+  const id = btn.dataset.id;
+
+  if (action === 'edit') {
+    document.querySelectorAll('.edit-row').forEach(function (row) { row.hidden = true; });
+    const row = document.querySelector('#edit-row-' + id);
+    if (row) row.hidden = false;
+  } else if (action === 'cancel-edit') {
+    const row = document.querySelector('#edit-row-' + id);
+    if (row) row.hidden = true;
+  } else if (action === 'save-edit') {
+    saveEdit(id, btn);
+  } else if (action === 'delete') {
+    const ev = findEvent(id);
+    if (ev) handleDelete(ev);
+  }
+});
+
+document.querySelector('#create-form').addEventListener('submit', async function (e) {
+  e.preventDefault();
+  const nameInput = document.querySelector('#new-name');
+  const dateInput = document.querySelector('#new-date');
+  const errorEl = document.querySelector('#create-error');
+  const btn = document.querySelector('#create-btn');
+  errorEl.textContent = '';
+
+  const name = nameInput.value.trim();
+  const eventDate = dateInput.value;
+  if (!name || !eventDate) {
+    errorEl.textContent = 'Please enter a name and a date.';
+    return;
+  }
+
+  const originalLabel = btn.textContent;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Creating…';
+
+  try {
+    const res = await fetch('/api/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: name, event_date: eventDate })
+    });
+    if (res.status === 401) {
+      window.location.href = '/login.html';
+      return;
+    }
+    if (!res.ok) {
+      errorEl.textContent = 'Could not create the event.';
+      btn.disabled = false;
+      btn.textContent = originalLabel;
+      return;
+    }
+    const newEvent = await res.json();
+    window.location.href = '/event.html?id=' + newEvent.id;
+  } catch (err) {
+    errorEl.textContent = 'Could not reach the server.';
+    btn.disabled = false;
+    btn.textContent = originalLabel;
+  }
+});
+
+document.querySelector('#logout-link').addEventListener('click', async function (e) {
+  e.preventDefault();
+  try { await fetch('/api/auth/logout'); } catch (err) {}
+  window.location.href = '/login.html';
+});
+
+function todayIso() {
+  const d = new Date();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return d.getFullYear() + '-' + mm + '-' + dd;
+}
+
+async function loadStorageRootTooltip() {
+  const btn = document.querySelector('#scan-folders-btn');
+  try {
+    const res = await fetch('/api/events/storage-root');
+    if (!res.ok) return;
+    const data = await res.json();
+    btn.title = 'Looks for folders created directly under ' + data.path;
+  } catch (err) {
+    btn.title = 'Looks for new event folders created directly on disk';
+  }
+}
+
+async function scanFolders(showBusyState) {
+  const btn = document.querySelector('#scan-folders-btn');
+  const resultEl = document.querySelector('#scan-folders-result');
+  const originalLabel = btn.innerHTML;
+  if (showBusyState) {
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Scanning…';
+  }
+  try {
+    const res = await fetch('/api/events/scan-folders', { method: 'POST' });
+    if (res.status === 401) {
+      window.location.href = '/login.html';
+      return;
+    }
+    if (!res.ok) {
+      if (showBusyState) resultEl.textContent = 'Scan failed.';
+      return;
+    }
+    const data = await res.json();
+    if (showBusyState || data.created > 0) {
+      resultEl.textContent = data.created > 0
+        ? 'Found ' + data.created + ' new event(s) from folders.'
+        : 'No new folders found.';
+    }
+    if (data.created > 0) await loadEvents();
+  } catch (err) {
+    if (showBusyState) resultEl.textContent = 'Could not reach the server.';
+  } finally {
+    if (showBusyState) {
+      btn.disabled = false;
+      btn.innerHTML = originalLabel;
+    }
+  }
+}
+
+document.querySelector('#scan-folders-btn').addEventListener('click', function () {
+  scanFolders(true);
+});
+
+const refreshBtn = document.querySelector('#refresh-table-btn');
+if (refreshBtn) {
+  refreshBtn.addEventListener('click', async function () {
+    const icon = refreshBtn.querySelector('.refresh-icon');
+    if (icon) icon.classList.add('spinning');
+    refreshBtn.disabled = true;
+    try {
+      await loadEvents();
+    } finally {
+      setTimeout(function () {
+        if (icon) icon.classList.remove('spinning');
+        refreshBtn.disabled = false;
+      }, 400);
+    }
+  });
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+  document.querySelector('#new-date').value = todayIso();
+  loadStorageRootTooltip();
+  loadEvents();
+});
+</script>
+</body>
+</html>

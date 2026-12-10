@@ -1,0 +1,3 @@
+powershell -ExecutionPolicy Bypass -File .\manage.ps1 start
+
+cloudflared tunnel --url http://localhost:8420

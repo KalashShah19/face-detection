@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reports — Shah Abhay Photography</title>
+<link rel="stylesheet" href="/theme.css">
+<script src="/navbar.js" defer></script>
+</head>
+<body>
+<nav class="navbar">
+  <a class="brand" href="/events.html">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg>
+    Shah Abhay Photography
+  </a>
+  <button type="button" class="nav-toggle" id="nav-toggle" aria-label="Toggle navigation" aria-expanded="false">
+    <span class="bar"></span>
+    <span class="bar"></span>
+    <span class="bar"></span>
+  </button>
+  <div class="nav-links" id="nav-links">
+    <a href="/">About</a>
+    <a href="/events.html">Events</a>
+    <a href="/event_status.html">Event Status</a>
+    <a href="/reports.html" class="active">Reports</a>
+    <a href="/searchers.html">Searchers</a>
+    <a href="/jobs.html">Processing Status</a>
+    <a href="#" class="nav-mobile-logout">Logout</a>
+  </div>
+  <a href="#" id="logout-link" class="logout-link">Logout</a>
+</nav>
+
+<main class="container">
+  <div class="page-header">
+    <h1>Reports</h1>
+    <button type="button" class="btn btn-secondary btn-sm" id="refresh-table-btn" title="Refresh reports data">
+      <svg class="refresh-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline;vertical-align:-2px;margin-right:4px;"><path d="M21 2v6h-6"></path><path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path><path d="M3 22v-6h6"></path><path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path></svg>
+      <span>Refresh</span>
+    </button>
+  </div>
+
+  <div class="stat-tiles" id="stat-tiles">
+    <div class="stat-tile"><div class="stat-value skeleton skeleton-text" style="width:40px;"></div><div class="stat-label">Events</div></div>
+    <div class="stat-tile"><div class="stat-value skeleton skeleton-text" style="width:40px;"></div><div class="stat-label">Images</div></div>
+    <div class="stat-tile"><div class="stat-value skeleton skeleton-text" style="width:40px;"></div><div class="stat-label">Searches</div></div>
+    <div class="stat-tile"><div class="stat-value skeleton skeleton-text" style="width:40px;"></div><div class="stat-label">Downloads</div></div>
+    <div class="stat-tile"><div class="stat-value skeleton skeleton-text" style="width:40px;"></div><div class="stat-label">Unique Searchers</div></div>
+  </div>
+
+  <h2 class="section-title">By Event</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Event</th>
+          <th>Searches</th>
+          <th>Success Rate</th>
+          <th>Downloads</th>
+          <th>Unique Downloaders</th>
+          <th>Download Rate</th>
+        </tr>
+      </thead>
+      <tbody id="events-tbody"></tbody>
+    </table>
+  </div>
+
+  <div class="form-error" id="list-error" role="alert"></div>
+</main>
+
+<script>
+function escapeHtml(str) {
+  return String(str == null ? '' : str).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+function formatDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso).slice(0, 10);
+  return d.toLocaleDateString();
+}
+
+function pct(fraction) {
+  return Math.round((fraction || 0) * 100) + '%';
+}
+
+function skeletonRow(cols) {
+  let cells = '';
+  for (let i = 0; i < cols; i++) {
+    cells += '<td><span class="skeleton skeleton-text"></span></td>';
+  }
+  return '<tr>' + cells + '</tr>';
+}
+
+function showSkeletons() {
+  document.querySelector('#events-tbody').innerHTML = skeletonRow(6) + skeletonRow(6) + skeletonRow(6);
+}
+
+function renderTiles(totals) {
+  const tiles = document.querySelectorAll('#stat-tiles .stat-tile');
+  const values = [
+    totals.total_events, totals.total_images, totals.total_searches,
+    totals.total_downloads, totals.unique_searchers
+  ];
+  tiles.forEach(function (tile, i) {
+    const valueEl = tile.querySelector('.stat-value');
+    valueEl.classList.remove('skeleton', 'skeleton-text');
+    valueEl.style.width = '';
+    valueEl.textContent = values[i] != null ? values[i] : 0;
+  });
+}
+
+function renderEventsTable(rows) {
+  const tbody = document.querySelector('#events-tbody');
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="6"><div class="empty-state">No events yet.</div></td></tr>';
+    return;
+  }
+  tbody.innerHTML = rows.map(function (row) {
+    const successPct = pct(row.success_rate);
+    const downloadPct = pct(row.download_rate);
+    const eventCell = escapeHtml(row.name) +
+      (row.event_date ? '<div class="text-muted" style="font-size:0.8rem;">' + escapeHtml(formatDate(row.event_date)) + '</div>' : '');
+    return (
+      '<tr>' +
+        '<td class="wrap">' + eventCell + '</td>' +
+        '<td>' + row.searches + ' <span class="text-muted" style="font-size:0.8rem;">(' + row.zero_result_searches + ' with no match)</span></td>' +
+        '<td class="wrap"><div class="bar-track"><div class="bar-fill" style="width:' + successPct + ';"></div></div>' +
+          '<div class="text-muted" style="font-size:0.8rem;margin-top:4px;">' + successPct + '</div></td>' +
+        '<td>' + row.downloads + '</td>' +
+        '<td>' + row.unique_downloaders + '</td>' +
+        '<td>' + downloadPct + '</td>' +
+      '</tr>'
+    );
+  }).join('');
+  tbody.classList.add('fade-in');
+}
+
+async function loadReports() {
+  showSkeletons();
+  document.querySelector('#list-error').textContent = '';
+  try {
+    const res = await fetch('/api/reports');
+    if (res.status === 401) {
+      window.location.href = '/login.html';
+      return;
+    }
+    if (!res.ok) {
+      document.querySelector('#list-error').textContent = 'Failed to load reports.';
+      return;
+    }
+    const data = await res.json();
+    renderTiles(data.totals || {});
+    renderEventsTable(data.per_event || []);
+  } catch (err) {
+    document.querySelector('#list-error').textContent = 'Could not reach the server.';
+  }
+}
+
+document.querySelector('#logout-link').addEventListener('click', async function (e) {
+  e.preventDefault();
+  try { await fetch('/api/auth/logout'); } catch (err) {}
+  window.location.href = '/login.html';
+});
+
+const refreshBtn = document.querySelector('#refresh-table-btn');
+if (refreshBtn) {
+  refreshBtn.addEventListener('click', async function () {
+    const icon = refreshBtn.querySelector('.refresh-icon');
+    if (icon) icon.classList.add('spinning');
+    refreshBtn.disabled = true;
+    try {
+      await loadReports();
+    } finally {
+      setTimeout(function () {
+        if (icon) icon.classList.remove('spinning');
+        refreshBtn.disabled = false;
+      }, 400);
+    }
+  });
+}
+
+document.addEventListener('DOMContentLoaded', loadReports);
+</script>
+</body>
+</html>
