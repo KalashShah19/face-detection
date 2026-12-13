@@ -18,22 +18,47 @@ from config import settings
 logger = logging.getLogger(__name__)
 
 DEFAULT_POOL_SIZE = int(getattr(settings, "face_model_pool_size", 2))
+_download_lock = threading.Lock()
 
 
 def _create_single_face_app():
+    import onnxruntime
     from huggingface_hub import snapshot_download
     from insightface.app import FaceAnalysis
+    from insightface.model_zoo import model_zoo
 
     model_dir = settings.model_cache_dir / "auraface"
-    if not model_dir.exists() or not any(model_dir.iterdir()):
-        snapshot_download(repo_id="fal/AuraFace-v1", local_dir=str(model_dir))
+    with _download_lock:
+        if not model_dir.exists() or not any(model_dir.iterdir()):
+            snapshot_download(repo_id="fal/AuraFace-v1", local_dir=str(model_dir))
 
-    app = FaceAnalysis(
-        name=str(model_dir),
-        root=str(settings.model_cache_dir),
-        allowed_modules=["detection", "recognition"],
-        providers=["CPUExecutionProvider"],
-    )
+    det_onnx = model_dir / "scrfd_10g_bnkps.onnx"
+    rec_onnx = model_dir / "glintr100.onnx"
+    providers = ["CPUExecutionProvider"]
+
+    if det_onnx.exists() and rec_onnx.exists():
+        # Load only the two required AuraFace models directly, skipping unused
+        # landmark/genderage ONNX files (~143 MB) that FaceAnalysis would
+        # otherwise parse and discard on every instance load.
+        onnxruntime.set_default_logger_severity(3)
+        det_model = model_zoo.get_model(str(det_onnx), providers=providers)
+        rec_model = model_zoo.get_model(str(rec_onnx), providers=providers)
+        app = FaceAnalysis.__new__(FaceAnalysis)
+        app.liveness_mode = "normal"
+        app.liveness_threshold = 0.5
+        app.addons = {}
+        app.model_package = None
+        app.model_dir = str(model_dir.resolve())
+        app.det_model = det_model
+        app.models = {"detection": det_model, "recognition": rec_model}
+    else:
+        app = FaceAnalysis(
+            name=str(model_dir),
+            root=str(settings.model_cache_dir),
+            allowed_modules=["detection", "recognition"],
+            providers=providers,
+        )
+
     app.prepare(ctx_id=-1, det_size=(settings.detection_size, settings.detection_size))
     logger.info("Loaded face model instance: %s", app.models)
     return app
@@ -47,24 +72,75 @@ class FaceModelPool:
         self._pool = queue.Queue(maxsize=self._size)
         self._lock = threading.Lock()
         self._created = 0
+        self._preloader_running = False
+        self._last_error: Exception | None = None
 
-    def _ensure_capacity(self):
-        with self._lock:
-            while self._created < self._size:
+    def _preload_loop(self):
+        try:
+            while True:
+                with self._lock:
+                    if self._created >= self._size:
+                        self._preloader_running = False
+                        return
+                    slot_num = self._created + 1
+
                 logger.info(
-                    "Initializing face model instance %d of %d (parallel model hosting)...",
-                    self._created + 1,
+                    "Initializing face model instance %d of %d in background...",
+                    slot_num,
                     self._size,
                 )
                 app = _create_single_face_app()
+                with self._lock:
+                    self._created += 1
+                    self._last_error = None
                 self._pool.put(app)
-                self._created += 1
+        except Exception as exc:
+            logger.exception("Failed while preloading face model instance")
+            with self._lock:
+                self._last_error = exc
+                self._preloader_running = False
+
+    def preload_async(self) -> bool:
+        """Start staggered background loading of remaining model instances.
+
+        Loads one instance at a time in a background daemon thread so the first
+        instance becomes available as fast as possible without CPU/disk
+        thrashing, while remaining pool slots warm up right behind it.
+
+        Returns True if a background loader thread was started, False otherwise.
+        """
+        with self._lock:
+            if self._created >= self._size or self._preloader_running:
+                return False
+            self._preloader_running = True
+            self._last_error = None
+
+        t = threading.Thread(
+            target=self._preload_loop,
+            name="face-model-preloader",
+            daemon=True,
+        )
+        t.start()
+        logger.info(
+            "Started background preloader for up to %d face model instance(s)",
+            self._size,
+        )
+        return True
 
     @contextlib.contextmanager
     def acquire(self):
-        if self._created < self._size:
-            self._ensure_capacity()
-        app = self._pool.get()
+        self.preload_async()
+        while True:
+            try:
+                app = self._pool.get(timeout=0.5)
+                break
+            except queue.Empty:
+                with self._lock:
+                    if self._created == 0 and not self._preloader_running:
+                        err = self._last_error or RuntimeError(
+                            "No face model instances available"
+                        )
+                        raise err
         try:
             yield app
         finally:
@@ -74,13 +150,15 @@ class FaceModelPool:
 _MODEL_POOL = FaceModelPool(size=DEFAULT_POOL_SIZE)
 
 
+def preload_models_async() -> bool:
+    """Trigger non-blocking background loading of face model instances."""
+    return _MODEL_POOL.preload_async()
+
+
 def get_face_app():
     """Backward compatibility helper: returns a model instance from the pool."""
-    if _MODEL_POOL._created == 0:
-        _MODEL_POOL._ensure_capacity()
-    app = _MODEL_POOL._pool.get()
-    _MODEL_POOL._pool.put(app)
-    return app
+    with _MODEL_POOL.acquire() as app:
+        return app
 
 
 class DetectedFace:

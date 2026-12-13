@@ -468,6 +468,126 @@
       0% { opacity: 0; transform: scale(0.5); }
       100% { opacity: 1; transform: scale(1); }
     }
+
+    /* Event Not Found + Embedded About Page */
+    .search-shell.not-found-mode {
+      max-width: 1240px;
+      width: 100%;
+    }
+
+    .not-found-section {
+      width: 100%;
+    }
+
+    .not-found-card {
+      max-width: 680px;
+      margin: 12px auto 28px;
+      padding: 28px 24px;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 105, 96, 0.35);
+      background:
+        radial-gradient(ellipse 600px 260px at 50% 0%, rgba(255, 105, 96, 0.12), transparent 70%),
+        var(--bg-raised);
+      text-align: center;
+      box-shadow:
+        0 1px 0 rgba(255, 255, 255, 0.05) inset,
+        0 20px 44px -24px rgba(0, 0, 0, 0.75);
+    }
+
+    .not-found-icon {
+      width: 54px;
+      height: 54px;
+      margin: 0 auto 14px;
+      border-radius: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255, 105, 96, 0.14);
+      border: 1px solid rgba(255, 105, 96, 0.4);
+      color: var(--red);
+    }
+
+    .not-found-icon svg {
+      width: 26px;
+      height: 26px;
+    }
+
+    .not-found-badge {
+      display: inline-block;
+      margin-bottom: 10px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--red);
+      background: rgba(255, 105, 96, 0.14);
+      border: 1px solid rgba(255, 105, 96, 0.3);
+    }
+
+    .not-found-card h1 {
+      font-size: 1.55rem;
+      margin: 0 0 10px;
+      color: var(--text);
+    }
+
+    .not-found-card p {
+      color: var(--text-muted);
+      font-size: 0.94rem;
+      margin: 0 auto 16px;
+      max-width: 520px;
+      line-height: 1.55;
+    }
+
+    .not-found-slug {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.86rem;
+      word-break: break-all;
+    }
+
+    .not-found-actions {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 6px;
+    }
+
+    .about-embed-divider {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin: 12px 0 8px;
+      color: var(--text-disabled);
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .about-embed-divider::before,
+    .about-embed-divider::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: rgba(61, 79, 88, 0.55);
+    }
+
+    .about-embed-frame {
+      display: block;
+      width: 100%;
+      min-height: 1100px;
+      border: 0;
+      background: transparent;
+      overflow: hidden;
+    }
   </style>
 </head>
 
@@ -530,6 +650,30 @@
   <div class="glow-backdrop" aria-hidden="true"></div>
 
   <main class="search-shell" id="search-main">
+
+    <section id="not-found-state" class="not-found-section" hidden>
+      <div class="not-found-card" role="alert">
+        <div class="not-found-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+            stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="8" x2="12" y2="12" />
+            <line x1="12" y1="16" x2="12.01" y2="16" />
+          </svg>
+        </div>
+        <div><span class="not-found-badge">404 &bull; Event Not Found</span></div>
+        <h1>This event does not exist</h1>
+        <div class="not-found-actions">
+          <a href="/" class="btn btn-sm">Open Full About Page</a>
+        </div>
+      </div>
+
+      <div class="about-embed-divider">
+        <span>About Shah Abhay Photography</span>
+      </div>
+
+      <iframe id="about-embed-frame" class="about-embed-frame" title="About Shah Abhay Photography" scrolling="no"></iframe>
+    </section>
 
     <section id="form-state" class="search-hero">
       <div class="studio-tag">Shah Abhay Photography</div>
@@ -792,12 +936,40 @@
       return d.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
     }
 
+    function showEventNotFound() {
+      document.title = 'Event Not Found — Shah Abhay Photography';
+      const mainEl = document.querySelector('#search-main');
+      const formState = document.querySelector('#form-state');
+      const resultsState = document.querySelector('#results-state');
+      const notFoundState = document.querySelector('#not-found-state');
+      const aboutFrame = document.querySelector('#about-embed-frame');
+
+      if (mainEl) mainEl.classList.add('not-found-mode');
+      if (formState) formState.hidden = true;
+      if (resultsState) resultsState.hidden = true;
+      if (notFoundState) notFoundState.hidden = false;
+
+      if (aboutFrame && !aboutFrame.getAttribute('src')) {
+        aboutFrame.setAttribute('src', '/index.html?embed=1');
+      }
+    }
+
+    window.addEventListener('message', function (e) {
+      if (e.origin !== window.location.origin) return;
+      if (e.data && e.data.type === 'about-embed-height' && typeof e.data.height === 'number') {
+        const aboutFrame = document.querySelector('#about-embed-frame');
+        if (aboutFrame && e.data.height > 100) {
+          aboutFrame.style.height = Math.ceil(e.data.height) + 'px';
+        }
+      }
+    });
+
     async function loadEventHeader() {
       const titleEl = document.querySelector('#event-title');
       const dateEl = document.querySelector('#event-date');
       if (!slug) {
-        titleEl.textContent = 'Find Your Photos';
-        return;
+        showEventNotFound('');
+        return false;
       }
       try {
         const res = await fetch('/api/public/events/' + encodeURIComponent(slug));
@@ -806,11 +978,17 @@
           eventName = data.name || '';
           titleEl.textContent = eventName || 'Find Your Photos';
           if (data.event_date) dateEl.textContent = formatDate(data.event_date);
-        } else {
-          titleEl.textContent = 'Find Your Photos';
+          return true;
         }
+        if (res.status === 404) {
+          showEventNotFound(slug);
+          return false;
+        }
+        titleEl.textContent = 'Find Your Photos';
+        return true;
       } catch (err) {
         titleEl.textContent = 'Find Your Photos';
+        return true;
       }
     }
 
@@ -1456,9 +1634,11 @@
       });
     }
 
-    document.addEventListener('DOMContentLoaded', function () {
-      loadEventHeader();
-      tryRestoreSession();
+    document.addEventListener('DOMContentLoaded', async function () {
+      const exists = await loadEventHeader();
+      if (exists) {
+        tryRestoreSession();
+      }
     });
 
     /* =========================================================================

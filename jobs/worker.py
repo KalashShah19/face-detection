@@ -507,6 +507,8 @@ def discover_new_event_folders() -> int:
             name, share_slug,
         )
         created += 1
+    if created > 0:
+        face_engine.preload_models_async()
     return created
 
 

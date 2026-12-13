@@ -25,7 +25,6 @@
     <a href="/reports.html">Reports</a>
     <a href="/searchers.html">Searchers</a>
     <a href="/jobs.html">Processing Status</a>
-    <a href="#" class="nav-mobile-logout">Logout</a>
   </div>
   <a href="#" id="logout-link" class="logout-link">Logout</a>
 </nav>
@@ -44,6 +43,7 @@
       <thead>
         <tr>
           <th>Event</th>
+          <th>Progress</th>
           <th>Face Vectors</th>
           <th>Embedding Dim</th>
           <th>Index Size</th>
@@ -113,18 +113,59 @@ function skeletonRow(cols) {
 
 function showSkeleton() {
   document.querySelector('#stores-tbody').innerHTML =
-    skeletonRow(6) + skeletonRow(6) + skeletonRow(6) + skeletonRow(6);
+    skeletonRow(7) + skeletonRow(7) + skeletonRow(7) + skeletonRow(7);
 }
 
-async function loadEventStatus() {
-  showSkeleton();
+let pollTimer = null;
+let lastHasActive = false;
+
+function summarizeJobs(jobs) {
+  const counts = { completed: 0, running: 0, queued: 0, failed: 0, total: 0 };
+  (jobs || []).forEach(function (j) {
+    counts.total += 1;
+    if (Object.prototype.hasOwnProperty.call(counts, j.status)) {
+      counts[j.status] += 1;
+    }
+  });
+  return counts;
+}
+
+function scheduleAutoPoll(hasActive) {
+  lastHasActive = hasActive;
+  if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+  if (hasActive && !document.hidden) {
+    pollTimer = setTimeout(function () {
+      loadEventStatus({ silent: true });
+    }, 2500);
+  }
+}
+
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden && lastHasActive) {
+    loadEventStatus({ silent: true });
+  } else if (document.hidden && pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+});
+
+async function loadEventStatus(opts) {
+  const silent = opts && opts.silent;
+  if (!silent) {
+    showSkeleton();
+  }
   document.querySelector('#list-error').textContent = '';
   try {
-    let res = await fetch('/api/event-status');
+    let statusPromise = fetch('/api/event-status');
+    let jobsPromise = fetch('/api/jobs');
+    let [res, jobsRes] = await Promise.all([statusPromise, jobsPromise]);
     if (!res.ok && res.status !== 401) {
       res = await fetch('/api/vector-stores');
     }
-    if (res.status === 401) {
+    if (res.status === 401 || jobsRes.status === 401) {
       window.location.href = '/login.html';
       return;
     }
@@ -134,29 +175,71 @@ async function loadEventStatus() {
       return;
     }
     const stores = await res.json();
-    renderTable(stores);
+    const jobs = jobsRes.ok ? await jobsRes.json() : [];
+
+    const jobsByEvent = {};
+    jobs.forEach(function (j) {
+      const key = String(j.event_id);
+      if (!jobsByEvent[key]) jobsByEvent[key] = [];
+      jobsByEvent[key].push(j);
+    });
+
+    renderTable(stores, jobsByEvent);
+
+    const hasActive =
+      stores.some(function (s) { return s.status === 'in_progress'; }) ||
+      jobs.some(function (j) { return j.status === 'running' || j.status === 'queued'; });
+    scheduleAutoPoll(hasActive);
   } catch (err) {
     document.querySelector('#list-error').textContent = 'Could not reach the server.';
     document.querySelector('#stores-tbody').innerHTML = '';
   }
 }
 
-function renderTable(stores) {
+function renderTable(stores, jobsByEvent) {
   const tbody = document.querySelector('#stores-tbody');
   if (!stores.length) {
-    tbody.innerHTML = '<tr><td colspan="6"><div class="empty-state">No events found.</div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state">No events found.</div></td></tr>';
     return;
   }
-  tbody.innerHTML = stores.map(rowHtml).join('');
+  tbody.innerHTML = stores.map(function (store) {
+    return rowHtml(store, (jobsByEvent && jobsByEvent[String(store.id)]) || []);
+  }).join('');
   tbody.classList.add('fade-in');
 }
 
-function rowHtml(store) {
+function progressCellHtml(eventJobs, storeStatus) {
+  const c = summarizeJobs(eventJobs);
+  if (c.total === 0) {
+    const pct = storeStatus === 'completed' ? 100 : 0;
+    return (
+      '<div class="row-progress-cell">' +
+        '<div class="row-progress-meta"><strong style="color:var(--green);">' + pct + '%</strong><span>0 jobs</span></div>' +
+        '<div class="row-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '">' +
+          '<div class="jobs-progress-seg jobs-progress-completed" style="width:' + pct + '%"></div>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+  const done = c.completed + c.failed;
+  const pct = Math.round((done / c.total) * 100);
+  return (
+    '<div class="row-progress-cell">' +
+      '<div class="row-progress-meta"><strong style="color:var(--green);">' + pct + '%</strong><span>' + done + ' / ' + c.total + '</span></div>' +
+      '<div class="row-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '">' +
+        '<div class="jobs-progress-seg jobs-progress-completed" style="width:' + pct + '%"></div>' +
+      '</div>' +
+    '</div>'
+  );
+}
+
+function rowHtml(store, eventJobs) {
   const eventCell = escapeHtml(store.name) +
     (store.event_date ? '<div class="text-muted" style="font-size: 0.8rem;">' + escapeHtml(formatDate(store.event_date)) + '</div>' : '');
   return (
     '<tr>' +
       '<td class="wrap">' + eventCell + '</td>' +
+      '<td>' + progressCellHtml(eventJobs, store.status) + '</td>' +
       '<td>' + (store.count != null ? store.count : 0) + '</td>' +
       '<td>' + (store.dim != null ? store.dim : '—') + '</td>' +
       '<td>' + formatFileSize(store.file_size_bytes) + '</td>' +

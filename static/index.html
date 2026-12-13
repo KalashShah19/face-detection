@@ -8,7 +8,24 @@
   <meta name="description"
     content="Shah Abhay Photography: Luxury wedding, gala & event photography powered by local on-premise AI facial recognition for instant guest photo delivery.">
   <link rel="stylesheet" href="/theme.css">
+  <script>
+    if (new URLSearchParams(window.location.search).get('embed') === '1') {
+      document.documentElement.classList.add('embedded-about');
+    }
+  </script>
   <style>
+    html.embedded-about #camera-loader,
+    html.embedded-about #strobe-flash,
+    html.embedded-about #main-nav,
+    html.embedded-about .search-footer {
+      display: none !important;
+    }
+
+    html.embedded-about,
+    html.embedded-about body {
+      background: transparent !important;
+      overflow: hidden;
+    }
     :root {
       --bg-dark: #00121B;
       --card-surface: rgba(13, 31, 42, 0.75);
@@ -1874,6 +1891,30 @@
        3. "Smile Please!" Camera Shutter Loading Screen & Flash Animation
        ========================================================================= */
     (function () {
+      if (document.documentElement.classList.contains('embedded-about')) {
+        function postEmbedHeight() {
+          try {
+            const h = Math.max(
+              document.body.scrollHeight,
+              document.documentElement.scrollHeight
+            );
+            window.parent.postMessage(
+              { type: 'about-embed-height', height: h },
+              window.location.origin
+            );
+          } catch (e) {}
+        }
+        window.addEventListener('load', postEmbedHeight);
+        window.addEventListener('resize', postEmbedHeight);
+        if (typeof ResizeObserver !== 'undefined') {
+          const ro = new ResizeObserver(postEmbedHeight);
+          ro.observe(document.body);
+        }
+        setTimeout(postEmbedHeight, 100);
+        setTimeout(postEmbedHeight, 500);
+        return;
+      }
+
       const loader = document.getElementById('camera-loader');
       const flash = document.getElementById('strobe-flash');
       const cameraBody = document.getElementById('camera-body');

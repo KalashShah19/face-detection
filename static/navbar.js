@@ -23,7 +23,7 @@
       });
 
       // Close menu when clicking a link
-      navLinks.querySelectorAll('a:not(.nav-mobile-logout)').forEach(function (a) {
+      navLinks.querySelectorAll('a').forEach(function (a) {
         a.addEventListener('click', function () {
           navLinks.classList.remove('open');
           navToggle.classList.remove('open');
@@ -32,17 +32,17 @@
       });
     }
 
-    // Attach logout handling to all logout links (desktop + mobile)
-    const logoutLinks = document.querySelectorAll('#logout-link, .nav-mobile-logout');
-    logoutLinks.forEach(function (link) {
-      link.addEventListener('click', async function (e) {
+    // Attach logout handling to the logout button
+    const logoutLink = document.querySelector('#logout-link');
+    if (logoutLink) {
+      logoutLink.addEventListener('click', async function (e) {
         e.preventDefault();
         try {
-          await fetch('/api/auth/logout', { method: 'POST' });
+          await fetch('/api/auth/logout');
         } catch (_) {}
         window.location.href = '/login.html';
       });
-    });
+    }
   }
 
   if (document.readyState === 'loading') {

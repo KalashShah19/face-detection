@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from auth import owner_auth
 from config import settings
 from db import database
-from face import vector_store
+from face import face_engine, vector_store
 from jobs import queue as job_queue
 from jobs.worker import (
     delete_duplicate_photos,
@@ -43,6 +43,7 @@ async def create_event(
         owner["id"], name, event_date, share_slug, share_slug
     )
     get_storage().ensure_container(event_id, share_slug, event_date)
+    face_engine.preload_models_async()
     return database.get_event(event_id)
 
 

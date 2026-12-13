@@ -25,7 +25,6 @@
     <a href="/reports.html">Reports</a>
     <a href="/searchers.html">Searchers</a>
     <a href="/jobs.html" class="active">Processing Status</a>
-    <a href="#" class="nav-mobile-logout">Logout</a>
   </div>
   <a href="#" id="logout-link" class="logout-link">Logout</a>
 </nav>
@@ -61,6 +60,31 @@
     </div>
   </div>
 
+  <section class="jobs-progress-card" id="jobs-progress-card" aria-label="Jobs processing progress">
+    <div class="jobs-progress-header">
+      <div class="jobs-progress-title">
+        <span id="jobs-progress-scope">Overall Progress</span>
+        <span class="badge badge-gray" id="jobs-progress-state">Loading…</span>
+      </div>
+      <div class="jobs-progress-pct">
+        <strong id="jobs-progress-percent">0%</strong>
+        <span id="jobs-progress-fraction">0 / 0 jobs</span>
+      </div>
+    </div>
+    <div class="jobs-progress-track" role="progressbar" id="jobs-progress-bar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="jobs-progress-seg jobs-progress-completed" id="jobs-bar-completed" style="width: 0%"></div>
+      <div class="jobs-progress-seg jobs-progress-failed" id="jobs-bar-failed" style="width: 0%"></div>
+      <div class="jobs-progress-seg jobs-progress-running" id="jobs-bar-running" style="width: 0%"></div>
+    </div>
+    <div class="jobs-progress-stats" id="jobs-progress-stats">
+      <button type="button" class="jobs-stat-pill" data-status="completed"><span class="jobs-stat-dot completed"></span>Completed: <strong id="stat-completed">0</strong></button>
+      <button type="button" class="jobs-stat-pill" data-status="running"><span class="jobs-stat-dot running" id="dot-running"></span>Running: <strong id="stat-running">0</strong></button>
+      <button type="button" class="jobs-stat-pill" data-status="queued"><span class="jobs-stat-dot queued"></span>Queued: <strong id="stat-queued">0</strong></button>
+      <button type="button" class="jobs-stat-pill" data-status="failed"><span class="jobs-stat-dot failed"></span>Failed: <strong id="stat-failed">0</strong></button>
+      <button type="button" class="jobs-stat-pill" data-status="">Total: <strong id="stat-total">0</strong></button>
+    </div>
+  </section>
+
   <div class="table-wrap">
     <table>
       <thead>
@@ -79,11 +103,39 @@
       <tbody id="jobs-tbody"></tbody>
     </table>
   </div>
+  <div class="table-footer" id="jobs-table-footer" aria-live="polite">
+    <div class="table-row-count" id="jobs-row-count"></div>
+    <nav class="pagination" id="jobs-pagination" aria-label="Jobs pagination"></nav>
+  </div>
   <div class="form-error" id="list-error" role="alert"></div>
 </main>
 
 <script>
 let eventsById = {};
+let eventScopedJobs = [];
+let allJobs = [];
+let currentPage = 1;
+let pageSize = getResponsivePageSize();
+let pollTimer = null;
+
+function getResponsivePageSize() {
+  const w = window.innerWidth || 1024;
+  const h = window.innerHeight || 768;
+  const rowHeight = w < 640 ? 44 : 48;
+  const available = Math.max(220, h - 360);
+  const byHeight = Math.floor(available / rowHeight);
+
+  if (w < 640) {
+    return Math.max(5, Math.min(10, byHeight));
+  }
+  if (w < 1024) {
+    return Math.max(8, Math.min(15, byHeight));
+  }
+  if (w < 1440) {
+    return Math.max(10, Math.min(20, byHeight));
+  }
+  return Math.max(12, Math.min(30, byHeight));
+}
 
 function formatDateTime(iso) {
   if (!iso) return '—';
@@ -149,14 +201,109 @@ function eventLabel(eventId) {
   return ev ? ev.name : ('Event #' + eventId);
 }
 
-async function loadJobs() {
-  showSkeleton();
+function applyStatusFilter() {
+  const status = document.querySelector('#status-filter').value;
+  if (!status) {
+    allJobs = eventScopedJobs.slice();
+  } else {
+    allJobs = eventScopedJobs.filter(function (j) { return j.status === status; });
+  }
+  renderTable();
+}
+
+function renderProgress() {
+  const counts = { completed: 0, running: 0, queued: 0, failed: 0 };
+  eventScopedJobs.forEach(function (j) {
+    if (Object.prototype.hasOwnProperty.call(counts, j.status)) {
+      counts[j.status] += 1;
+    }
+  });
+  const total = eventScopedJobs.length;
+  const done = counts.completed + counts.failed;
+  const active = counts.running + counts.queued;
+  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+
+  const eventId = document.querySelector('#event-filter').value;
+  const scopeLabel = eventId ? ('Progress — ' + eventLabel(eventId)) : 'Overall Progress (All Events)';
+  document.querySelector('#jobs-progress-scope').textContent = scopeLabel;
+
+  const stateEl = document.querySelector('#jobs-progress-state');
+  if (total === 0) {
+    stateEl.textContent = 'No jobs';
+    stateEl.className = 'badge badge-gray';
+  } else if (active > 0) {
+    stateEl.textContent = counts.running > 0 ? 'Processing…' : 'Queued…';
+    stateEl.className = 'badge badge-blue';
+  } else if (counts.failed > 0) {
+    stateEl.textContent = 'Finished with errors';
+    stateEl.className = 'badge badge-red';
+  } else {
+    stateEl.textContent = 'All complete';
+    stateEl.className = 'badge badge-green';
+  }
+
+  document.querySelector('#jobs-progress-percent').textContent = pct + '%';
+  document.querySelector('#jobs-progress-fraction').textContent = done + ' / ' + total + (total === 1 ? ' job' : ' jobs');
+
+  const barEl = document.querySelector('#jobs-progress-bar');
+  barEl.setAttribute('aria-valuenow', String(pct));
+
+  const compW = total > 0 ? (counts.completed / total) * 100 : 0;
+  const failW = total > 0 ? (counts.failed / total) * 100 : 0;
+  const runW = total > 0 ? (counts.running / total) * 100 : 0;
+  document.querySelector('#jobs-bar-completed').style.width = compW.toFixed(2) + '%';
+  document.querySelector('#jobs-bar-failed').style.width = failW.toFixed(2) + '%';
+  document.querySelector('#jobs-bar-running').style.width = runW.toFixed(2) + '%';
+
+  document.querySelector('#stat-completed').textContent = String(counts.completed);
+  document.querySelector('#stat-running').textContent = String(counts.running);
+  document.querySelector('#stat-queued').textContent = String(counts.queued);
+  document.querySelector('#stat-failed').textContent = String(counts.failed);
+  document.querySelector('#stat-total').textContent = String(total);
+
+  const runningDot = document.querySelector('#dot-running');
+  if (runningDot) {
+    runningDot.classList.toggle('pulse', counts.running > 0);
+  }
+
+  scheduleAutoPoll(active > 0);
+}
+
+function scheduleAutoPoll(hasActiveJobs) {
+  if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+  if (hasActiveJobs && !document.hidden) {
+    pollTimer = setTimeout(function () {
+      loadJobs({ silent: true });
+    }, 2500);
+  }
+}
+
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden) {
+    const hasActive = eventScopedJobs.some(function (j) {
+      return j.status === 'running' || j.status === 'queued';
+    });
+    if (hasActive) {
+      loadJobs({ silent: true });
+    }
+  } else if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+});
+
+async function loadJobs(opts) {
+  const silent = opts && opts.silent;
+  if (!silent) {
+    showSkeleton();
+  }
   document.querySelector('#list-error').textContent = '';
 
-  const status = document.querySelector('#status-filter').value;
   const eventId = document.querySelector('#event-filter').value;
   const qs = new URLSearchParams();
-  if (status) qs.set('status', status);
   if (eventId) qs.set('event_id', eventId);
   const url = '/api/jobs' + (qs.toString() ? '?' + qs.toString() : '');
 
@@ -169,25 +316,142 @@ async function loadJobs() {
     if (!res.ok) {
       document.querySelector('#list-error').textContent = 'Failed to load processing tasks.';
       document.querySelector('#jobs-tbody').innerHTML = '';
+      eventScopedJobs = [];
+      allJobs = [];
+      renderProgress();
+      renderFooter();
       return;
     }
-    const jobs = await res.json();
-    renderTable(jobs);
+    eventScopedJobs = await res.json();
+    renderProgress();
+    applyStatusFilter();
   } catch (err) {
     document.querySelector('#list-error').textContent = 'Could not reach the server.';
     document.querySelector('#jobs-tbody').innerHTML = '';
+    eventScopedJobs = [];
+    allJobs = [];
+    renderProgress();
+    renderFooter();
   }
 }
 
-function renderTable(jobs) {
+function renderTable() {
   const tbody = document.querySelector('#jobs-tbody');
-  if (!jobs.length) {
+  pageSize = getResponsivePageSize();
+  const total = allJobs.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  if (currentPage > totalPages) currentPage = totalPages;
+  if (currentPage < 1) currentPage = 1;
+
+  if (!total) {
     tbody.innerHTML = '<tr><td colspan="9"><div class="empty-state">No processing tasks found.</div></td></tr>';
+    renderFooter();
     return;
   }
-  tbody.innerHTML = jobs.map(rowHtml).join('');
+
+  const start = (currentPage - 1) * pageSize;
+  const pageJobs = allJobs.slice(start, start + pageSize);
+  tbody.innerHTML = pageJobs.map(rowHtml).join('');
   tbody.classList.add('fade-in');
+  renderFooter();
 }
+
+function buildPageRange(current, total, isMobile) {
+  const maxVisible = isMobile ? 5 : 7;
+  if (total <= maxVisible) {
+    return Array.from({ length: total }, function (_, i) { return i + 1; });
+  }
+  const pages = [1];
+  const siblings = isMobile ? 0 : 1;
+  let left = Math.max(2, current - siblings);
+  let right = Math.min(total - 1, current + siblings);
+
+  if (current <= 2 + siblings) {
+    right = Math.min(total - 1, 2 + siblings * 2 + 1);
+  }
+  if (current >= total - 1 - siblings) {
+    left = Math.max(2, total - 1 - (siblings * 2 + 1));
+  }
+
+  if (left > 2) pages.push('...');
+  for (let p = left; p <= right; p++) pages.push(p);
+  if (right < total - 1) pages.push('...');
+  pages.push(total);
+  return pages;
+}
+
+function renderFooter() {
+  const countEl = document.querySelector('#jobs-row-count');
+  const pagerEl = document.querySelector('#jobs-pagination');
+  const total = allJobs.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  if (!total) {
+    countEl.innerHTML = 'Total rows: <strong>0</strong>';
+    pagerEl.innerHTML = '';
+    return;
+  }
+
+  const start = (currentPage - 1) * pageSize + 1;
+  const end = Math.min(total, currentPage * pageSize);
+  const rowWord = total === 1 ? 'row' : 'rows';
+  countEl.innerHTML =
+    'Showing <strong>' + start + '–' + end + '</strong> of <strong>' + total + '</strong> ' + rowWord +
+    ' <span class="text-disabled">(' + pageSize + '/page)</span>';
+
+  if (totalPages <= 1) {
+    pagerEl.innerHTML = '';
+    return;
+  }
+
+  const isMobile = (window.innerWidth || 1024) < 640;
+  const items = buildPageRange(currentPage, totalPages, isMobile);
+  let html =
+    '<button type="button" class="page-btn" data-page="' + (currentPage - 1) + '"' +
+    (currentPage <= 1 ? ' disabled' : '') + ' aria-label="Previous page">&lsaquo; Prev</button>';
+
+  items.forEach(function (item) {
+    if (item === '...') {
+      html += '<span class="page-ellipsis" aria-hidden="true">&hellip;</span>';
+    } else {
+      const active = item === currentPage ? ' active' : '';
+      const ariaCurrent = item === currentPage ? ' aria-current="page"' : '';
+      html += '<button type="button" class="page-btn' + active + '" data-page="' + item + '"' + ariaCurrent + '>' + item + '</button>';
+    }
+  });
+
+  html +=
+    '<button type="button" class="page-btn" data-page="' + (currentPage + 1) + '"' +
+    (currentPage >= totalPages ? ' disabled' : '') + ' aria-label="Next page">Next &rsaquo;</button>';
+
+  pagerEl.innerHTML = html;
+}
+
+document.querySelector('#jobs-pagination').addEventListener('click', function (e) {
+  const btn = e.target.closest('button.page-btn[data-page]');
+  if (!btn || btn.disabled) return;
+  const nextPage = parseInt(btn.getAttribute('data-page'), 10);
+  if (!isNaN(nextPage) && nextPage !== currentPage) {
+    currentPage = nextPage;
+    renderTable();
+  }
+});
+
+let resizeTimer = null;
+window.addEventListener('resize', function () {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(function () {
+    const newSize = getResponsivePageSize();
+    if (newSize !== pageSize) {
+      const firstVisibleIdx = (currentPage - 1) * pageSize;
+      pageSize = newSize;
+      currentPage = Math.floor(firstVisibleIdx / pageSize) + 1;
+      renderTable();
+    } else if (allJobs.length) {
+      renderFooter();
+    }
+  }, 150);
+});
 
 function rowHtml(job) {
   return (
@@ -205,8 +469,22 @@ function rowHtml(job) {
   );
 }
 
-document.querySelector('#status-filter').addEventListener('change', loadJobs);
-document.querySelector('#event-filter').addEventListener('change', loadJobs);
+document.querySelector('#status-filter').addEventListener('change', function () {
+  currentPage = 1;
+  applyStatusFilter();
+});
+document.querySelector('#event-filter').addEventListener('change', function () {
+  currentPage = 1;
+  loadJobs();
+});
+document.querySelector('#jobs-progress-stats').addEventListener('click', function (e) {
+  const pill = e.target.closest('button.jobs-stat-pill[data-status]');
+  if (!pill) return;
+  const nextStatus = pill.getAttribute('data-status');
+  document.querySelector('#status-filter').value = nextStatus;
+  currentPage = 1;
+  applyStatusFilter();
+});
 
 document.querySelector('#logout-link').addEventListener('click', async function (e) {
   e.preventDefault();
