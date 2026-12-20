@@ -6,6 +6,7 @@ detection and embedding extraction concurrently.
 """
 import contextlib
 import logging
+import os
 import queue
 import threading
 from io import BytesIO
@@ -36,13 +37,25 @@ def _create_single_face_app():
     rec_onnx = model_dir / "glintr100.onnx"
     providers = ["CPUExecutionProvider"]
 
+    # Cap per-session ONNX threads so concurrent background workers do not
+    # oversubscribe CPU cores and starve the HTTP server.
+    cpu_count = os.cpu_count() or 4
+    intra_threads = max(1, min(4, cpu_count // max(1, DEFAULT_POOL_SIZE)))
+    sess_options = onnxruntime.SessionOptions()
+    sess_options.intra_op_num_threads = intra_threads
+    sess_options.inter_op_num_threads = 1
+
     if det_onnx.exists() and rec_onnx.exists():
         # Load only the two required AuraFace models directly, skipping unused
         # landmark/genderage ONNX files (~143 MB) that FaceAnalysis would
         # otherwise parse and discard on every instance load.
         onnxruntime.set_default_logger_severity(3)
-        det_model = model_zoo.get_model(str(det_onnx), providers=providers)
-        rec_model = model_zoo.get_model(str(rec_onnx), providers=providers)
+        det_model = model_zoo.get_model(
+            str(det_onnx), providers=providers, sess_options=sess_options
+        )
+        rec_model = model_zoo.get_model(
+            str(rec_onnx), providers=providers, sess_options=sess_options
+        )
         app = FaceAnalysis.__new__(FaceAnalysis)
         app.liveness_mode = "normal"
         app.liveness_threshold = 0.5
@@ -57,6 +70,7 @@ def _create_single_face_app():
             root=str(settings.model_cache_dir),
             allowed_modules=["detection", "recognition"],
             providers=providers,
+            sess_options=sess_options,
         )
 
     app.prepare(ctx_id=-1, det_size=(settings.detection_size, settings.detection_size))

@@ -11,6 +11,7 @@ search run's results (/search-runs/{run_id}/results), where a token from a diffe
 searcher in the same event is explicitly rejected with 403.
 """
 
+import asyncio
 from pathlib import Path
 import re
 import tempfile
@@ -31,30 +32,23 @@ router = APIRouter(tags=["public"])
 
 
 @router.get("/events/{share_slug}")
-async def serve_search_page(share_slug: str):
+def serve_search_page(share_slug: str):
     return FileResponse(str(settings.static_dir / "search.html"))
 
 
 @router.get("/api/public/events/{share_slug}")
-async def get_public_event(share_slug: str):
+def get_public_event(share_slug: str):
     event = database.get_event_by_slug(share_slug)
     if event is None:
         raise HTTPException(404, "event not found")
     return {"name": event["name"], "event_date": event["event_date"]}
 
 
-@router.post("/api/public/events/{share_slug}/search")
-async def submit_search(
-    share_slug: str,
-    name: str = Form(...),
-    phone: str = Form(...),
-    selfie: UploadFile = File(...),
-):
+def _run_search_sync(share_slug: str, name: str, phone: str, data: bytes) -> dict:
     event = database.get_event_by_slug(share_slug)
     if event is None:
         raise HTTPException(404, "event not found")
 
-    data = await selfie.read()
     bgr = face_engine.decode_image_bgr(data)
     faces = face_engine.detect_faces(bgr)
     if not faces:
@@ -117,8 +111,19 @@ async def submit_search(
     return {"run_id": run_id, "searcher_token": token, "results": results}
 
 
+@router.post("/api/public/events/{share_slug}/search")
+async def submit_search(
+    share_slug: str,
+    name: str = Form(...),
+    phone: str = Form(...),
+    selfie: UploadFile = File(...),
+):
+    data = await selfie.read()
+    return await asyncio.to_thread(_run_search_sync, share_slug, name, phone, data)
+
+
 @router.get("/api/public/search-runs/{run_id}/results")
-async def get_search_run_results(
+def get_search_run_results(
     run_id: int, x_searcher_token: str = Header(...)
 ):
     run = database.get_search_run(run_id)
@@ -145,7 +150,7 @@ async def get_search_run_results(
 
 
 @router.get("/api/public/images/{image_id}/thumbnail")
-async def get_thumbnail(image_id: int, x_searcher_token: str = Header(...)):
+def get_thumbnail(image_id: int, x_searcher_token: str = Header(...)):
     image = database.get_image(image_id)
     if image is None:
         raise HTTPException(404, "image not found")
@@ -163,14 +168,21 @@ async def get_thumbnail(image_id: int, x_searcher_token: str = Header(...)):
 
 
 @router.get("/api/public/images/{image_id}/original")
-async def get_original(
-    image_id: int, x_searcher_token: str = Header(...), download: int = 0
+def get_original(
+    image_id: int,
+    x_searcher_token: str | None = Header(None),
+    token: str | None = Query(None),
+    download: int = 0,
 ):
+    actual_token = x_searcher_token or token
+    if not actual_token:
+        raise HTTPException(401, "searcher token required")
+
     image = database.get_image(image_id)
     if image is None:
         raise HTTPException(404, "image not found")
 
-    searcher_id = searcher_auth.verify_token(x_searcher_token, image["event_id"])
+    searcher_id = searcher_auth.verify_token(actual_token, image["event_id"])
 
     data = get_storage().get_original(image["storage_ref"])
 
@@ -179,19 +191,36 @@ async def get_original(
     else:
         database.record_preview(image["event_id"], image_id, searcher_id)
 
+    ext = Path(image["storage_ref"]).suffix.lower()
+    media_types = {
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".webp": "image/webp",
+        ".gif": "image/gif",
+        ".bmp": "image/bmp",
+    }
+    media_type = media_types.get(ext, "image/jpeg")
+    filename_ext = ext if ext in media_types else ".jpg"
+
     disposition = "attachment" if download else "inline"
+    headers = {
+        "Content-Disposition": f'{disposition}; filename="photo-{image_id}{filename_ext}"',
+        "X-Content-Type-Options": "nosniff",
+    }
+    if download:
+        headers["Cache-Control"] = "no-store"
+
     return Response(
         content=data,
-        media_type="image/jpeg",
-        headers={
-            "Content-Disposition": f'{disposition}; filename="{image_id}.jpg"'
-        },
+        media_type=media_type,
+        headers=headers,
     )
 
 
 # -- Enhancement #8: public endpoint to list ALL event images for gallery view --
 @router.get("/api/public/events/{share_slug}/images")
-async def list_event_images(
+def list_event_images(
     share_slug: str, x_searcher_token: str = Header(...)
 ):
     """Return all image IDs and thumbnail URLs for a given event, allowing
@@ -218,7 +247,7 @@ class DownloadZipRequest(BaseModel):
     run_id: int | None = None
 
 
-async def _create_zip_response(
+def _create_zip_response(
     share_slug: str,
     token: str | None,
     run_id: int | None = None,
@@ -261,18 +290,17 @@ async def _create_zip_response(
 
     storage = get_storage()
     used_names: set[str] = set()
+    downloaded_ids: list[int] = []
     count = 0
 
     try:
-        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        # Use ZIP_STORED (no re-compression) because JPEG/PNG photos are already
+        # compressed. ZIP_DEFLATED wastes 100% CPU for 20-60s+ on large DSLR
+        # galleries (causing iOS Safari / proxy timeouts) for ~0.1% size savings.
+        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_STORED) as zf:
             for img_id in target_image_ids:
                 img = database.get_image(img_id)
                 if not img or img["event_id"] != event["id"]:
-                    continue
-
-                try:
-                    data = storage.get_original(img["storage_ref"])
-                except Exception:
                     continue
 
                 orig_filename = Path(img["storage_ref"]).name
@@ -282,25 +310,48 @@ async def _create_zip_response(
                     arcname = f"photo_{img['id']}{ext}"
                 if arcname in used_names:
                     arcname = f"photo_{img['id']}_{count + 1}{ext}"
-                used_names.add(arcname)
 
-                zf.writestr(arcname, data)
+                local_path = (
+                    settings.storage_local_root / img["storage_ref"]
+                    if settings.storage_backend == "local"
+                    else None
+                )
+                try:
+                    if local_path is not None and local_path.is_file():
+                        zf.write(local_path, arcname=arcname)
+                    else:
+                        data = storage.get_original(img["storage_ref"])
+                        zf.writestr(arcname, data)
+                except Exception:
+                    continue
+
+                used_names.add(arcname)
                 count += 1
-                database.record_download(event["id"], img["id"], searcher_id)
+                downloaded_ids.append(img["id"])
 
         if count == 0:
             tmp_path.unlink(missing_ok=True)
             raise HTTPException(404, "no photos available to download")
 
+        for img_id in downloaded_ids:
+            try:
+                database.record_download(event["id"], img_id, searcher_id)
+            except Exception:
+                pass
+
         safe_name = re.sub(r"[^\w\-_]", "_", event["name"]).strip("_") or event["share_slug"]
         zip_filename = f"{safe_name}_photos.zip"
 
+        # Pass filename= once (FileResponse sets Content-Disposition: attachment
+        # automatically). Avoid setting a second Content-Disposition header in
+        # headers={}, which causes strict iOS Safari / WebKit download errors.
         return FileResponse(
             path=str(tmp_path),
             media_type="application/zip",
             filename=zip_filename,
             headers={
-                "Content-Disposition": f'attachment; filename="{zip_filename}"',
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
                 "Access-Control-Expose-Headers": "Content-Disposition",
             },
             background=BackgroundTask(tmp_path.unlink, missing_ok=True),
@@ -311,7 +362,7 @@ async def _create_zip_response(
 
 
 @router.get("/api/public/events/{share_slug}/download-zip")
-async def download_zip_get(
+def download_zip_get(
     share_slug: str,
     token: str | None = Query(None),
     run_id: int | None = Query(None),
@@ -325,11 +376,11 @@ async def download_zip_get(
             ids_list = [int(i.strip()) for i in image_ids.split(",") if i.strip()]
         except ValueError:
             raise HTTPException(400, "invalid image_ids parameter")
-    return await _create_zip_response(share_slug, actual_token, run_id, ids_list)
+    return _create_zip_response(share_slug, actual_token, run_id, ids_list)
 
 
 @router.post("/api/public/events/{share_slug}/download-zip")
-async def download_zip_post(
+def download_zip_post(
     share_slug: str,
     payload: DownloadZipRequest | None = None,
     token: str | None = Query(None),
@@ -338,4 +389,4 @@ async def download_zip_post(
     actual_token = x_searcher_token or token
     image_ids = payload.image_ids if payload else None
     run_id = payload.run_id if payload else None
-    return await _create_zip_response(share_slug, actual_token, run_id, image_ids)
+    return _create_zip_response(share_slug, actual_token, run_id, image_ids)

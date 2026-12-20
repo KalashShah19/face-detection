@@ -66,6 +66,13 @@ Whenever **any Python backend file** is modified (`main.py`, `config.py`, `slugs
   - Photos are deduplicated by SHA-256 `content_hash` on upload, on folder scan, and on demand via `POST /api/events/{id}/delete-duplicates`.
   - Duplicate searchers can be cleaned via `POST /api/searchers/delete-duplicates`.
 
+### Async Concurrency & Non-Blocking Server (`routers/`, `db/database.py`, `face/face_engine.py`)
+- **Never block the FastAPI asyncio event loop**:
+  - Pure synchronous routes (DB queries, disk scans, ZIP creation, vector store reads) MUST be declared `def` (so FastAPI automatically runs them in its AnyIO threadpool).
+  - `async def` routes (e.g., `submit_search`, `upload_images`, `replace_image`, `create_event`, `update_event_route`, `login`, `register`) MUST offload all CPU/disk/DB work with `await asyncio.to_thread(...)`.
+- **SQLite Concurrency**: `db/database.py` enables `PRAGMA journal_mode = WAL`, `PRAGMA synchronous = NORMAL`, and `30s` `busy_timeout` so background worker writes never stall HTTP readers.
+- **ONNX Runtime Thread Cap**: `face/face_engine.py` sets `SessionOptions.intra_op_num_threads` based on `cpu_count // model_pool_size` (and `inter_op_num_threads = 1`) so parallel workers do not peg 100% CPU and starve HTTP requests.
+
 ### Auth & Frontend Conventions
 - **Logout Endpoint is `GET`**: `routers/auth_routes.py` defines `@router.get("/logout")` (`GET /api/auth/logout`), **not** `POST`. Keep frontend fetch calls using `GET`.
 - **Admin Navbar**: All 6 admin pages (`event.html`, `events.html`, `event_status.html`, `jobs.html`, `reports.html`, `searchers.html`) share `static/navbar.js` and `static/theme.css`. There must be **only one** logout button (`#logout-link.logout-link`), styled red, visible on both desktop and mobile (do not reintroduce `.nav-mobile-logout`).

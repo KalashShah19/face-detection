@@ -1,4 +1,5 @@
 """Event management routes for authenticated owners."""
+import asyncio
 import hashlib
 from pathlib import Path
 import shutil
@@ -29,6 +30,16 @@ def _get_owned_event(event_id: int, owner_id: int) -> dict:
     return event
 
 
+def _create_event_sync(owner_id: int, name: str, event_date: str) -> dict:
+    share_slug = make_unique_slug(name)
+    event_id = database.create_event(
+        owner_id, name, event_date, share_slug, share_slug
+    )
+    get_storage().ensure_container(event_id, share_slug, event_date)
+    face_engine.preload_models_async()
+    return database.get_event(event_id)
+
+
 @router.post("")
 @router.post("/")
 async def create_event(
@@ -36,20 +47,14 @@ async def create_event(
     owner: dict = Depends(owner_auth.require_owner),
 ):
     body = await request.json()
-    name = body["name"]
-    event_date = body["event_date"]
-    share_slug = make_unique_slug(name)
-    event_id = database.create_event(
-        owner["id"], name, event_date, share_slug, share_slug
+    return await asyncio.to_thread(
+        _create_event_sync, owner["id"], body["name"], body["event_date"]
     )
-    get_storage().ensure_container(event_id, share_slug, event_date)
-    face_engine.preload_models_async()
-    return database.get_event(event_id)
 
 
 @router.get("")
 @router.get("/")
-async def list_events_route(owner: dict = Depends(owner_auth.require_owner)):
+def list_events_route(owner: dict = Depends(owner_auth.require_owner)):
     discover_new_event_folders()
     events = database.list_events(owner["id"])
     storage = get_storage()
@@ -61,12 +66,12 @@ async def list_events_route(owner: dict = Depends(owner_auth.require_owner)):
 
 
 @router.get("/storage-root")
-async def get_storage_root(owner: dict = Depends(owner_auth.require_owner)):
+def get_storage_root(owner: dict = Depends(owner_auth.require_owner)):
     return {"path": str(settings.storage_local_root)}
 
 
 @router.post("/scan-folders")
-async def scan_folders(owner: dict = Depends(owner_auth.require_owner)):
+def scan_folders(owner: dict = Depends(owner_auth.require_owner)):
     created = discover_new_event_folders()
     for ev in database.list_events(owner["id"]):
         scan_folder_for_new_images(ev["id"])
@@ -74,7 +79,7 @@ async def scan_folders(owner: dict = Depends(owner_auth.require_owner)):
 
 
 @router.get("/{event_id}")
-async def get_event_route(
+def get_event_route(
     event_id: int,
     owner: dict = Depends(owner_auth.require_owner),
 ):
@@ -86,24 +91,30 @@ async def get_event_route(
     return event
 
 
+def _update_event_sync(event_id: int, owner_id: int, name, event_date) -> dict:
+    _get_owned_event(event_id, owner_id)
+    database.update_event(event_id, name=name, event_date=event_date)
+    return database.get_event(event_id)
+
+
 @router.put("/{event_id}")
 async def update_event_route(
     event_id: int,
     request: Request,
     owner: dict = Depends(owner_auth.require_owner),
 ):
-    _get_owned_event(event_id, owner["id"])
     body = await request.json()
-    database.update_event(
+    return await asyncio.to_thread(
+        _update_event_sync,
         event_id,
-        name=body.get("name"),
-        event_date=body.get("event_date"),
+        owner["id"],
+        body.get("name"),
+        body.get("event_date"),
     )
-    return database.get_event(event_id)
 
 
 @router.delete("/{event_id}")
-async def delete_event_route(
+def delete_event_route(
     event_id: int,
     owner: dict = Depends(owner_auth.require_owner),
 ):
@@ -121,21 +132,17 @@ async def delete_event_route(
     return {"deleted": True}
 
 
-@router.post("/{event_id}/images")
-async def upload_images(
-    event_id: int,
-    files: list[UploadFile] = File(...),
-    owner: dict = Depends(owner_auth.require_owner),
-):
-    event = _get_owned_event(event_id, owner["id"])
+def _save_uploaded_files_sync(
+    event_id: int, owner_id: int, payloads: list[tuple[str, bytes]]
+) -> dict:
+    event = _get_owned_event(event_id, owner_id)
     container_ref = get_storage().ensure_container(
         event_id, event["storage_container_ref"], event["event_date"]
     )
     created = []
     duplicates = []
     seen_hashes = set()
-    for file in files:
-        data = await file.read()
+    for filename, data in payloads:
         content_hash = hashlib.sha256(data).hexdigest()
         if content_hash in seen_hashes:
             duplicates.append(None)
@@ -146,9 +153,7 @@ async def upload_images(
             seen_hashes.add(content_hash)
             continue
         seen_hashes.add(content_hash)
-        storage_ref = get_storage().save_original(
-            container_ref, file.filename, data
-        )
+        storage_ref = get_storage().save_original(container_ref, filename, data)
         image_id = database.create_image(
             event_id, storage_ref, content_hash, "pending"
         )
@@ -157,25 +162,30 @@ async def upload_images(
     return {"created": created, "duplicates": duplicates}
 
 
-@router.put("/{event_id}/images/{image_id}")
-async def replace_image(
+@router.post("/{event_id}/images")
+async def upload_images(
     event_id: int,
-    image_id: int,
-    file: UploadFile = File(...),
+    files: list[UploadFile] = File(...),
     owner: dict = Depends(owner_auth.require_owner),
 ):
-    event = _get_owned_event(event_id, owner["id"])
+    payloads = [(file.filename, await file.read()) for file in files]
+    return await asyncio.to_thread(
+        _save_uploaded_files_sync, event_id, owner["id"], payloads
+    )
+
+
+def _replace_image_sync(
+    event_id: int, image_id: int, owner_id: int, filename: str, data: bytes
+) -> dict:
+    event = _get_owned_event(event_id, owner_id)
     image = database.get_image(image_id)
     if image is None or image["event_id"] != event_id:
         raise HTTPException(404, "image not found")
-    data = await file.read()
     content_hash = hashlib.sha256(data).hexdigest()
     container_ref = get_storage().ensure_container(
         event_id, event["storage_container_ref"], event["event_date"]
     )
-    storage_ref = get_storage().save_original(
-        container_ref, file.filename, data
-    )
+    storage_ref = get_storage().save_original(container_ref, filename, data)
     database.update_image(
         image_id,
         storage_ref=storage_ref,
@@ -186,8 +196,21 @@ async def replace_image(
     return {"queued": True}
 
 
+@router.put("/{event_id}/images/{image_id}")
+async def replace_image(
+    event_id: int,
+    image_id: int,
+    file: UploadFile = File(...),
+    owner: dict = Depends(owner_auth.require_owner),
+):
+    data = await file.read()
+    return await asyncio.to_thread(
+        _replace_image_sync, event_id, image_id, owner["id"], file.filename, data
+    )
+
+
 @router.get("/{event_id}/images")
-async def list_images_route(
+def list_images_route(
     event_id: int,
     owner: dict = Depends(owner_auth.require_owner),
 ):
@@ -197,7 +220,7 @@ async def list_images_route(
 
 
 @router.get("/{event_id}/images/{image_id}/status")
-async def image_status(
+def image_status(
     event_id: int,
     image_id: int,
     owner: dict = Depends(owner_auth.require_owner),
@@ -210,7 +233,7 @@ async def image_status(
 
 
 @router.get("/{event_id}/images/{image_id}/thumbnail")
-async def get_owner_thumbnail(
+def get_owner_thumbnail(
     event_id: int,
     image_id: int,
     owner: dict = Depends(owner_auth.require_owner),
@@ -225,7 +248,7 @@ async def get_owner_thumbnail(
 
 
 @router.post("/{event_id}/scan-folder")
-async def scan_folder(
+def scan_folder(
     event_id: int,
     owner: dict = Depends(owner_auth.require_owner),
 ):
@@ -244,7 +267,7 @@ async def scan_folder(
 
 
 @router.post("/{event_id}/delete-duplicates")
-async def delete_duplicate_photos_endpoint(
+def delete_duplicate_photos_endpoint(
     event_id: int,
     owner: dict = Depends(owner_auth.require_owner),
 ):
@@ -254,7 +277,7 @@ async def delete_duplicate_photos_endpoint(
 
 
 @router.delete("/{event_id}/images/{image_id}")
-async def delete_image_endpoint(
+def delete_image_endpoint(
     event_id: int,
     image_id: int,
     owner: dict = Depends(owner_auth.require_owner),
@@ -294,7 +317,7 @@ async def delete_image_endpoint(
 
 
 @router.delete("/{event_id}/images")
-async def delete_all_images_endpoint(
+def delete_all_images_endpoint(
     event_id: int,
     owner: dict = Depends(owner_auth.require_owner),
 ):

@@ -9,7 +9,7 @@ router = APIRouter(prefix="/api", tags=["monitoring"])
 
 
 @router.get("/jobs")
-async def get_jobs(
+def get_jobs(
     event_id: int | None = None,
     status: str | None = None,
     owner: dict = Depends(owner_auth.require_owner),
@@ -18,17 +18,17 @@ async def get_jobs(
 
 
 @router.get("/reports")
-async def get_reports(owner: dict = Depends(owner_auth.require_owner)):
+def get_reports(owner: dict = Depends(owner_auth.require_owner)):
     return database.get_reports_summary(owner["id"])
 
 
 @router.get("/searchers")
-async def get_searchers(owner: dict = Depends(owner_auth.require_owner)):
+def get_searchers(owner: dict = Depends(owner_auth.require_owner)):
     return database.list_all_searchers(owner["id"])
 
 
 @router.delete("/searchers/{searcher_id}")
-async def delete_searcher_endpoint(
+def delete_searcher_endpoint(
     searcher_id: int,
     owner: dict = Depends(owner_auth.require_owner),
 ):
@@ -39,7 +39,7 @@ async def delete_searcher_endpoint(
 
 
 @router.post("/searchers/delete-duplicates")
-async def delete_duplicate_searchers_endpoint(
+def delete_duplicate_searchers_endpoint(
     event_id: int | None = None,
     owner: dict = Depends(owner_auth.require_owner),
 ):
@@ -48,13 +48,13 @@ async def delete_duplicate_searchers_endpoint(
 
 
 @router.get("/downloads")
-async def get_downloads(owner: dict = Depends(owner_auth.require_owner)):
+def get_downloads(owner: dict = Depends(owner_auth.require_owner)):
     return database.list_all_downloads(owner["id"])
 
 
 @router.get("/event-status")
 @router.get("/vector-stores")
-async def get_event_status(owner: dict = Depends(owner_auth.require_owner)):
+def get_event_status(owner: dict = Depends(owner_auth.require_owner)):
     rows = []
     for event in database.list_events(owner["id"]):
         stats = vector_store.get_stats(event["id"])

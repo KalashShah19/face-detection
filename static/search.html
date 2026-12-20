@@ -1019,9 +1019,15 @@
       }
     }
 
+    function isIOSDevice() {
+      return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    }
+
     // --- Photo / Selfie selection & preview -------------------------------------
 
     let selectedPhotoFile = null;
+    let previewObjectUrl = null;
 
     function setPhotoFile(file) {
       selectedPhotoFile = file || null;
@@ -1029,20 +1035,102 @@
       const preview = document.querySelector('#selfie-preview');
       const previewImg = document.querySelector('#selfie-preview-img');
       const changeBar = document.querySelector('#selfie-change-bar');
+      if (previewObjectUrl) {
+        URL.revokeObjectURL(previewObjectUrl);
+        previewObjectUrl = null;
+      }
       if (!file) {
+        if (previewImg) previewImg.removeAttribute('src');
         if (placeholder) placeholder.hidden = false;
         if (preview) preview.hidden = true;
         if (changeBar) changeBar.hidden = true;
         return;
       }
-      const reader = new FileReader();
-      reader.onload = function () {
-        if (previewImg) previewImg.src = reader.result;
+      try {
+        previewObjectUrl = URL.createObjectURL(file);
+        if (previewImg) previewImg.src = previewObjectUrl;
         if (placeholder) placeholder.hidden = true;
         if (preview) preview.hidden = false;
         if (changeBar) changeBar.hidden = false;
-      };
-      reader.readAsDataURL(file);
+      } catch (err) {
+        const reader = new FileReader();
+        reader.onload = function () {
+          if (previewImg) previewImg.src = reader.result;
+          if (placeholder) placeholder.hidden = true;
+          if (preview) preview.hidden = false;
+          if (changeBar) changeBar.hidden = false;
+        };
+        reader.readAsDataURL(file);
+      }
+    }
+
+    // Converts HEIC/non-JPEG or oversized (>1.5MB / >1600px) selfies to a clean
+    // JPEG on-device via <canvas>. Small standard JPEGs pass through untouched,
+    // and any unsupported browser falls back cleanly to the original file.
+    function prepareSelfieForUpload(file) {
+      return new Promise(function (resolve) {
+        if (!file) { resolve(file); return; }
+        const nameLower = (file.name || '').toLowerCase();
+        const isJpeg = file.type === 'image/jpeg' || nameLower.endsWith('.jpg') || nameLower.endsWith('.jpeg');
+        const isHeic = file.type === 'image/heic' || file.type === 'image/heif' ||
+          nameLower.endsWith('.heic') || nameLower.endsWith('.heif');
+        const needsResizeOrConvert = isHeic || !isJpeg || file.size > 1500 * 1024;
+        if (!needsResizeOrConvert) {
+          resolve(file);
+          return;
+        }
+
+        const tempUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = function () {
+          try {
+            const maxDim = 1600;
+            let w = img.naturalWidth || img.width;
+            let h = img.naturalHeight || img.height;
+            if (!w || !h) {
+              URL.revokeObjectURL(tempUrl);
+              resolve(file);
+              return;
+            }
+            if (w > maxDim || h > maxDim) {
+              const scale = maxDim / Math.max(w, h);
+              w = Math.round(w * scale);
+              h = Math.round(h * scale);
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              URL.revokeObjectURL(tempUrl);
+              resolve(file);
+              return;
+            }
+            ctx.drawImage(img, 0, 0, w, h);
+            canvas.toBlob(function (blob) {
+              URL.revokeObjectURL(tempUrl);
+              if (blob && blob.size > 0) {
+                try {
+                  resolve(new File([blob], 'selfie.jpg', { type: 'image/jpeg' }));
+                } catch (e) {
+                  blob.name = 'selfie.jpg';
+                  resolve(blob);
+                }
+              } else {
+                resolve(file);
+              }
+            }, 'image/jpeg', 0.9);
+          } catch (e) {
+            URL.revokeObjectURL(tempUrl);
+            resolve(file);
+          }
+        };
+        img.onerror = function () {
+          URL.revokeObjectURL(tempUrl);
+          resolve(file);
+        };
+        img.src = tempUrl;
+      });
     }
 
     const fileInput = document.querySelector('#selfie-file');
@@ -1198,12 +1286,13 @@
         return;
       }
 
+      setFormLoading(true);
+
+      const uploadFile = await prepareSelfieForUpload(selectedPhotoFile);
       const formData = new FormData();
       formData.append('name', nameInput.value.trim());
       formData.append('phone', phoneInput.value.trim());
-      formData.append('selfie', selectedPhotoFile);
-
-      setFormLoading(true);
+      formData.append('selfie', uploadFile, 'selfie.jpg');
 
       try {
         const res = await fetch('/api/public/events/' + encodeURIComponent(slug) + '/search', {
@@ -1246,7 +1335,16 @@
 
     // --- Results ----------------------------------------------------------------
 
+    let activeThumbnailUrls = [];
+
+    function revokeThumbnailUrls() {
+      while (activeThumbnailUrls.length) {
+        try { URL.revokeObjectURL(activeThumbnailUrls.pop()); } catch (e) {}
+      }
+    }
+
     function showResults(results, isAllPhotosView) {
+      revokeThumbnailUrls();
       searchResults = results || [];
       const formSection = document.querySelector('#form-state');
       const resultsSection = document.querySelector('#results-state');
@@ -1361,12 +1459,18 @@
         }
         zipUrl += '?' + params.toString();
 
-        const a = document.createElement('a');
-        a.href = zipUrl;
-        a.setAttribute('download', '');
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(function () { a.remove(); }, 250);
+        // iOS Safari handles direct navigation to an attachment response much
+        // more reliably than a synthetic <a download> click.
+        if (isIOSDevice()) {
+          window.location.assign(zipUrl);
+        } else {
+          const a = document.createElement('a');
+          a.href = zipUrl;
+          a.setAttribute('download', '');
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(function () { a.remove(); }, 2000);
+        }
 
         btn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline;vertical-align:-2px;margin-right:4px;"><path d="M20 6L9 17l-5-5"/></svg> Downloading ZIP…';
       } catch (err) {
@@ -1461,6 +1565,7 @@
         if (!res.ok) throw new Error('thumbnail fetch failed');
         const blob = await res.blob();
         const objectUrl = URL.createObjectURL(blob);
+        activeThumbnailUrls.push(objectUrl);
         const img = document.createElement('img');
         img.className = 'tile-thumb fade-in';
         img.alt = 'Matched photo';
@@ -1477,8 +1582,12 @@
       }
     }
 
-    function buildOriginalDownloadUrl(imageId) {
-      return '/api/public/images/' + encodeURIComponent(imageId) + '/original?download=1';
+    function buildOriginalDownloadUrl(imageId, includeToken) {
+      let url = '/api/public/images/' + encodeURIComponent(imageId) + '/original?download=1';
+      if (includeToken && searcherToken) {
+        url += '&token=' + encodeURIComponent(searcherToken);
+      }
+      return url;
     }
 
     async function downloadImage(imageId, btn) {
@@ -1487,7 +1596,20 @@
       btn.innerHTML = '<span class="spinner"></span>';
 
       try {
-        const res = await fetch(buildOriginalDownloadUrl(imageId), {
+        // On iPhone/iPad, navigate directly to the server attachment URL so iOS
+        // opens its native Download prompt without blob: URL revocation issues
+        // or duplicating large photos in Safari RAM. Android & desktop keep the
+        // existing fetch + blob download flow unchanged.
+        if (isIOSDevice()) {
+          window.location.assign(buildOriginalDownloadUrl(imageId, true));
+          setTimeout(function () {
+            btn.disabled = false;
+            btn.innerHTML = originalLabel;
+          }, 1500);
+          return;
+        }
+
+        const res = await fetch(buildOriginalDownloadUrl(imageId, false), {
           headers: { 'X-Searcher-Token': searcherToken }
         });
         if (!res.ok) throw new Error('download failed');
@@ -1498,13 +1620,15 @@
         a.download = 'photo-' + imageId + '.jpg';
         document.body.appendChild(a);
         a.click();
-        a.remove();
-        setTimeout(function () { URL.revokeObjectURL(objectUrl); }, 1000);
+        setTimeout(function () { a.remove(); }, 1000);
+        setTimeout(function () { URL.revokeObjectURL(objectUrl); }, 60000);
       } catch (err) {
         window.alert('Could not download this photo. Please try again.');
       } finally {
-        btn.disabled = false;
-        btn.innerHTML = originalLabel;
+        if (!isIOSDevice()) {
+          btn.disabled = false;
+          btn.innerHTML = originalLabel;
+        }
       }
     }
 
@@ -1523,6 +1647,7 @@
     // --- Lightbox: almost-full-screen preview on tile click ---------------------
 
     let lightboxObjectUrl = null;
+    let savedScrollY = 0;
 
     async function openLightbox(imageId) {
       const overlay = document.querySelector('#lightbox-overlay');
@@ -1531,7 +1656,14 @@
 
       imgWrap.innerHTML = '<div class="scan-ring" aria-hidden="true"></div>';
       overlay.hidden = false;
-      document.body.style.overflow = 'hidden';
+      if (isIOSDevice()) {
+        savedScrollY = window.scrollY || window.pageYOffset || 0;
+        document.body.style.position = 'fixed';
+        document.body.style.top = '-' + savedScrollY + 'px';
+        document.body.style.width = '100%';
+      } else {
+        document.body.style.overflow = 'hidden';
+      }
       downloadBtn.onclick = function () { downloadImage(imageId, downloadBtn); };
 
       try {
@@ -1554,7 +1686,14 @@
 
     function closeLightbox() {
       document.querySelector('#lightbox-overlay').hidden = true;
-      document.body.style.overflow = '';
+      if (isIOSDevice()) {
+        document.body.style.position = '';
+        document.body.style.top = '';
+        document.body.style.width = '';
+        window.scrollTo(0, savedScrollY);
+      } else {
+        document.body.style.overflow = '';
+      }
       if (lightboxObjectUrl) {
         URL.revokeObjectURL(lightboxObjectUrl);
         lightboxObjectUrl = null;
@@ -1570,6 +1709,7 @@
     });
 
     document.querySelector('#search-again-btn').addEventListener('click', function () {
+      revokeThumbnailUrls();
       try {
         sessionStorage.removeItem('searcher_token_' + slug);
         sessionStorage.removeItem('searcher_run_' + slug);

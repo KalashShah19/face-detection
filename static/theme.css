@@ -54,6 +54,14 @@ body {
   font-size: 16px;
 }
 
+/* iOS Safari has a known rendering glitch with background-attachment: fixed on
+   long scrollable galleries; target iOS WebKit only without affecting desktop/Android. */
+@supports (-webkit-touch-callout: none) {
+  body {
+    background-attachment: scroll;
+  }
+}
+
 img {
   max-width: 100%;
 }
@@ -1981,6 +1989,7 @@ hr.sep {
    -------------------------------------------------------------------- */
 
 .lightbox-overlay {
+  overscroll-behavior: contain;
   position: fixed;
   inset: 0;
   z-index: 100;
@@ -2052,7 +2061,8 @@ hr.sep {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lightbox-overlay { animation: none; }
+  .lightbox-overlay {
+  overscroll-behavior: contain; animation: none; }
 }
 
 /* --------------------------------------------------------------------
